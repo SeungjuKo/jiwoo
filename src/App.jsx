@@ -317,22 +317,18 @@ export default function App() {
   };
 
   const toggleHomeworkDone = async (hwId) => {
-    let becameDone = false;
-    let nextDoneValue = false;
+    const target = appState.homeworks.find((h) => h.id === hwId);
+    if (!target) return;
+    const nextDoneValue = !target.done;
 
     setAppState((prev) => ({
       ...prev,
-      homeworks: prev.homeworks.map((h) => {
-        if (h.id === hwId) {
-          nextDoneValue = !h.done;
-          becameDone = nextDoneValue;
-          return { ...h, done: nextDoneValue };
-        }
-        return h;
-      }),
+      homeworks: prev.homeworks.map((h) =>
+        h.id === hwId ? { ...h, done: nextDoneValue } : h
+      ),
     }));
 
-    if (becameDone) triggerPraise();
+    if (nextDoneValue) triggerPraise();
 
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase
@@ -794,9 +790,10 @@ export default function App() {
                   ) : (
                     <div className="hw-list">
                       {subjectHomeworks.map((hw) => (
-                        <div
+                        <label
                           key={hw.id}
                           className={`hw-item ${hw.done ? 'done' : ''}`}
+                          style={{ cursor: 'pointer' }}
                         >
                           <input
                             type="checkbox"
@@ -818,7 +815,7 @@ export default function App() {
                               <div className="hw-desc">{hw.description}</div>
                             )}
                           </div>
-                        </div>
+                        </label>
                       ))}
                     </div>
                   )}
