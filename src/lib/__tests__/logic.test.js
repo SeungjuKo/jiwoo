@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, formatKoreanDate, getRecentDates, isValidISODate } from '../date';
+import { addDays, computeDDay, formatKoreanDate, getRecentDates, isValidISODate } from '../date';
+import { validatePassword, validateUsername, usernameToEmail } from '../auth';
 import { buildChecklistSummary, countGroupChecked, pruneChecklists } from '../checklist';
 import { classifyHomeworks } from '../homework';
 import { decodeSharePayload, encodeSharePayload, sanitizeHomework, sanitizeSubmission } from '../share';
@@ -91,5 +92,22 @@ describe('study stats & streak', () => {
     });
     const summary = summarizeDailyStats(daily);
     expect(summary).toEqual({ total: 3, done: 2, rate: 67, submittedDays: 1 });
+  });
+});
+
+describe('auth & D-Day helpers', () => {
+  it('validates username and password rules', () => {
+    expect(validateUsername('jiwoo_01')).toBeNull();
+    expect(validateUsername('ab')).not.toBeNull();
+    expect(validateUsername('한글')).not.toBeNull();
+    expect(usernameToEmail('JiWoo')).toBe('jiwoo@seolwol.local');
+    expect(validatePassword('123456')).toBeNull();
+    expect(validatePassword('12345')).not.toBeNull();
+  });
+
+  it('computes D-Day labels accurately', () => {
+    expect(computeDDay('2026-12-03', '2026-12-03')).toEqual({ days: 0, label: 'D-DAY' });
+    expect(computeDDay('2026-12-05', '2026-12-03')).toEqual({ days: 2, label: 'D-2' });
+    expect(computeDDay('2026-12-01', '2026-12-03')).toEqual({ days: -2, label: 'D+2' });
   });
 });

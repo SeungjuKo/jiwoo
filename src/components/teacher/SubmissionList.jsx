@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { SUBJECTS } from '../../data/checklists';
 import SubmissionCard from './SubmissionCard';
 
+const studentKeyOf = (s) => s.studentId || `${s.studentName}::${s.studentNickname}`;
 const studentLabel = (name, nickname) => `${name} (${nickname})`;
 
 export default function SubmissionList({
@@ -13,20 +14,21 @@ export default function SubmissionList({
   onMarkRead,
   onReply,
   onDelete,
+  onOpenPhoto,
 }) {
   const [expandedId, setExpandedId] = useState(null);
 
   const students = useMemo(() => {
     const map = new Map();
     submissions.forEach((s) => {
-      const key = `${s.studentName}::${s.studentNickname}`;
+      const key = studentKeyOf(s);
       if (!map.has(key)) map.set(key, studentLabel(s.studentName, s.studentNickname));
     });
     return [...map.entries()];
   }, [submissions]);
 
   const filtered = submissions.filter((s) => {
-    if (filters.student && `${s.studentName}::${s.studentNickname}` !== filters.student) return false;
+    if (filters.student && studentKeyOf(s) !== filters.student) return false;
     if (filters.subject && s.subjectId !== filters.subject) return false;
     if (filters.date && s.date !== filters.date) return false;
     if (filters.unreadOnly && s.readAt) return false;
@@ -129,6 +131,7 @@ export default function SubmissionList({
             onToggleExpand={toggleExpand}
             onReply={onReply}
             onDelete={onDelete}
+            onOpenPhoto={onOpenPhoto}
           />
         ))
       )}

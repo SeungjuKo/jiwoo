@@ -1,7 +1,37 @@
--- 설월여고 과외 숙제 & 체크리스트 웹앱 Supabase 테이블 스키마
--- Supabase 대시보드 > SQL Editor에 그대로 붙여넣고 Run 하세요.
--- 기존 테이블이 있는 경우에도 안전하게 새 컬럼/테이블이 추가됩니다.
+-- 설월여고 과외 숙제 & 체크리스트 웹앱 Supabase 통합 스키마 (Auth + RLS + Storage)
+-- Supabase 대시보드 > SQL Editor에 전체 붙여넣고 Run 하세요.
+-- 1) Authentication > Providers > Email에서 "Confirm email"을 끄면 이메일 인증 없이 아이디/비밀번호로 바로 가입·로그인됩니다.
+-- 2) 선생님 계정 회원가입 후 맨 아래 주석의 UPDATE 문으로 role = 'teacher'를 부여하세요.
 
+-- ============================================================================
+-- 1. 사용자 프로필 & 권한
+-- ============================================================================
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique not null,
+  name text not null,
+  nickname text not null,
+  role text not null default 'student' check (role in ('student', 'teacher')),
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+create or replace function public.is_teacher()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'teacher'
+  );
+$$;
+
+-- ============================================================================
+-- 2. 숙제 · 진행 상태 · 체크리스트 · 제출 내역
+-- ============================================================================
 create table if not exists public.homeworks (
   id text primary key,
   subject text not null,
@@ -10,13 +40,17 @@ create table if not exists public.homeworks (
   title text not null,
   description text default '',
   done boolean default false,
+  target_student_id text,
   created_at timestamptz default now()
 );
+
+alter table public.homeworks add column if not exists target_student_id text;
 
 create table if not exists public.submissions (
   id text primary key,
   submitted_at timestamptz default now(),
   date text not null,
+  student_id text,
   student_name text not null,
   student_nickname text not null,
   subject_id text not null,
@@ -26,16 +60,18 @@ create table if not exists public.submissions (
   homeworks jsonb default '[]'::jsonb,
   checklist_summary jsonb default '[]'::jsonb,
   memo text default '',
+  photos jsonb default '[]'::jsonb,
   teacher_reply text default '',
   teacher_replied_at timestamptz,
   read_at timestamptz
 );
 
+alter table public.submissions add column if not exists student_id text;
+alter table public.submissions add column if not exists photos jsonb default '[]'::jsonb;
 alter table public.submissions add column if not exists teacher_reply text default '';
 alter table public.submissions add column if not exists teacher_replied_at timestamptz;
 alter table public.submissions add column if not exists read_at timestamptz;
 
--- 학생별 숙제 완료 상태 (여러 학생이 같은 숙제를 독립적으로 체크)
 create table if not exists public.homework_progress (
   id text primary key,
   homework_id text not null references public.homeworks(id) on delete cascade,
@@ -49,7 +85,6 @@ create table if not exists public.homework_progress (
 create index if not exists idx_homework_progress_student
   on public.homework_progress (student_key);
 
--- 학생별 일일 체크리스트 및 질문 메모 서버 동기화
 create table if not exists public.student_states (
   id text primary key,
   student_name text not null,
@@ -59,46 +94,214 @@ create table if not exists public.student_states (
   updated_at timestamptz default now()
 );
 
--- RLS 활성화 및 과외 앱용 읽기/쓰기 정책
+-- ============================================================================
+-- 3. 별표(질문) · 세모(오답) 문제 트래커
+-- ============================================================================
+create table if not exists public.problem_logs (
+  id text primary key,
+  student_id text not null,
+  student_name text not null,
+  student_nickname text not null,
+  subject_id text not null,
+  book text default '',
+  location text not null,
+  mark text not null check (mark in ('star', 'triangle')),
+  note text default '',
+  resolved boolean default false,
+  created_at timestamptz default now(),
+  resolved_at timestamptz
+);
+
+create index if not exists idx_problem_logs_student
+  on public.problem_logs (student_id);
+
+-- ============================================================================
+-- 4. 과목별 커스텀 체크리스트 & 앱 설정(다음 수업 일정)
+-- ============================================================================
+create table if not exists public.custom_checklists (
+  subject_id text primary key,
+  groups jsonb not null,
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.app_settings (
+  id text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz default now()
+);
+
+-- ============================================================================
+-- 5. RLS (Row Level Security) 역할별 보안 정책
+-- ============================================================================
+alter table public.profiles enable row level security;
 alter table public.homeworks enable row level security;
 alter table public.submissions enable row level security;
 alter table public.homework_progress enable row level security;
 alter table public.student_states enable row level security;
+alter table public.problem_logs enable row level security;
+alter table public.custom_checklists enable row level security;
+alter table public.app_settings enable row level security;
 
+-- 기존 전체 허용 정책 제거
 drop policy if exists "Allow all homeworks" on public.homeworks;
-create policy "Allow all homeworks"
-  on public.homeworks
-  for all
-  using (true)
-  with check (true);
-
 drop policy if exists "Allow all submissions" on public.submissions;
-create policy "Allow all submissions"
-  on public.submissions
-  for all
-  using (true)
-  with check (true);
-
 drop policy if exists "Allow all homework_progress" on public.homework_progress;
-create policy "Allow all homework_progress"
-  on public.homework_progress
-  for all
-  using (true)
-  with check (true);
-
 drop policy if exists "Allow all student_states" on public.student_states;
-create policy "Allow all student_states"
-  on public.student_states
-  for all
-  using (true)
-  with check (true);
 
--- 실시간 동기화(Realtime) 활성화 (이미 등록된 테이블은 건너뜀)
+-- profiles
+drop policy if exists "profiles_select" on public.profiles;
+create policy "profiles_select" on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_teacher());
+
+drop policy if exists "profiles_insert" on public.profiles;
+create policy "profiles_insert" on public.profiles
+  for insert to authenticated
+  with check (id = auth.uid() and role = 'student');
+
+drop policy if exists "profiles_update" on public.profiles;
+create policy "profiles_update" on public.profiles
+  for update to authenticated
+  using (id = auth.uid() or public.is_teacher())
+  with check (
+    (id = auth.uid() and role = (select role from public.profiles where id = auth.uid()))
+    or public.is_teacher()
+  );
+
+-- homeworks: 교사만 작성/수정/삭제, 학생은 전체 또는 본인 대상 숙제만 조회
+drop policy if exists "homeworks_select" on public.homeworks;
+create policy "homeworks_select" on public.homeworks
+  for select to authenticated
+  using (
+    public.is_teacher()
+    or target_student_id is null
+    or target_student_id = ''
+    or target_student_id = auth.uid()::text
+  );
+
+drop policy if exists "homeworks_teacher_write" on public.homeworks;
+create policy "homeworks_teacher_write" on public.homeworks
+  for all to authenticated
+  using (public.is_teacher())
+  with check (public.is_teacher());
+
+-- submissions: 학생은 본인 제출 조회/작성, 교사는 전체 조회/수정(답변·읽음)/삭제
+drop policy if exists "submissions_select" on public.submissions;
+create policy "submissions_select" on public.submissions
+  for select to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text);
+
+drop policy if exists "submissions_insert" on public.submissions;
+create policy "submissions_insert" on public.submissions
+  for insert to authenticated
+  with check (public.is_teacher() or student_id = auth.uid()::text);
+
+drop policy if exists "submissions_teacher_update" on public.submissions;
+create policy "submissions_teacher_update" on public.submissions
+  for update to authenticated
+  using (public.is_teacher())
+  with check (public.is_teacher());
+
+drop policy if exists "submissions_teacher_delete" on public.submissions;
+create policy "submissions_teacher_delete" on public.submissions
+  for delete to authenticated
+  using (public.is_teacher());
+
+-- homework_progress: 학생 본인 읽기/쓰기, 교사 전체 조회
+drop policy if exists "homework_progress_select" on public.homework_progress;
+create policy "homework_progress_select" on public.homework_progress
+  for select to authenticated
+  using (public.is_teacher() or student_key = auth.uid()::text);
+
+drop policy if exists "homework_progress_write" on public.homework_progress;
+create policy "homework_progress_write" on public.homework_progress
+  for all to authenticated
+  using (public.is_teacher() or student_key = auth.uid()::text)
+  with check (public.is_teacher() or student_key = auth.uid()::text);
+
+-- student_states: 본인 읽기/쓰기, 교사 전체 조회
+drop policy if exists "student_states_select" on public.student_states;
+create policy "student_states_select" on public.student_states
+  for select to authenticated
+  using (public.is_teacher() or id = auth.uid()::text);
+
+drop policy if exists "student_states_write" on public.student_states;
+create policy "student_states_write" on public.student_states
+  for all to authenticated
+  using (public.is_teacher() or id = auth.uid()::text)
+  with check (public.is_teacher() or id = auth.uid()::text);
+
+-- problem_logs: 본인 읽기/쓰기, 교사 전체 읽기/수정/삭제
+drop policy if exists "problem_logs_select" on public.problem_logs;
+create policy "problem_logs_select" on public.problem_logs
+  for select to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text);
+
+drop policy if exists "problem_logs_write" on public.problem_logs;
+create policy "problem_logs_write" on public.problem_logs
+  for all to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text)
+  with check (public.is_teacher() or student_id = auth.uid()::text);
+
+-- custom_checklists & app_settings: 로그인 사용자 모두 조회, 교사만 수정
+drop policy if exists "custom_checklists_select" on public.custom_checklists;
+create policy "custom_checklists_select" on public.custom_checklists
+  for select to authenticated using (true);
+
+drop policy if exists "custom_checklists_write" on public.custom_checklists;
+create policy "custom_checklists_write" on public.custom_checklists
+  for all to authenticated
+  using (public.is_teacher())
+  with check (public.is_teacher());
+
+drop policy if exists "app_settings_select" on public.app_settings;
+create policy "app_settings_select" on public.app_settings
+  for select to authenticated using (true);
+
+drop policy if exists "app_settings_write" on public.app_settings;
+create policy "app_settings_write" on public.app_settings
+  for all to authenticated
+  using (public.is_teacher())
+  with check (public.is_teacher());
+
+-- ============================================================================
+-- 6. Storage 버킷 (질문/풀이 사진 첨부)
+-- ============================================================================
+insert into storage.buckets (id, name, public)
+values ('question-photos', 'question-photos', true)
+on conflict (id) do nothing;
+
+drop policy if exists "question_photos_read" on storage.objects;
+create policy "question_photos_read" on storage.objects
+  for select to public
+  using (bucket_id = 'question-photos');
+
+drop policy if exists "question_photos_upload" on storage.objects;
+create policy "question_photos_upload" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'question-photos');
+
+drop policy if exists "question_photos_delete" on storage.objects;
+create policy "question_photos_delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'question-photos' and (owner = auth.uid() or public.is_teacher()));
+
+-- ============================================================================
+-- 7. 실시간 동기화(Realtime) 활성화
+-- ============================================================================
 do $$
 declare
   tbl text;
 begin
-  foreach tbl in array array['homeworks', 'submissions', 'homework_progress', 'student_states'] loop
+  foreach tbl in array array[
+    'homeworks',
+    'submissions',
+    'homework_progress',
+    'student_states',
+    'problem_logs',
+    'custom_checklists',
+    'app_settings'
+  ] loop
     if not exists (
       select 1
       from pg_publication_tables
@@ -110,3 +313,9 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ============================================================================
+-- [중요] 선생님 계정 승격 방법
+-- 앱에서 선생님 아이디로 회원가입한 뒤 아래 쿼리의 '선생님아이디'만 바꿔 1회 실행하세요.
+-- update public.profiles set role = 'teacher' where username = '선생님아이디';
+-- ============================================================================

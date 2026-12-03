@@ -4,14 +4,17 @@ export default function AppHeader({
   profile,
   isTeacher,
   isTeacherView,
+  currentSection,
   cloud,
   syncing,
   online,
+  unresolvedProblemsCount,
   onEditProfile,
+  onSignOut,
   onRefresh,
   onNavigate,
 }) {
-  let syncLabel = '💾 로컬 저장 모드';
+  let syncLabel = '💾 로컬 저장';
   let syncClass = 'sync-pill';
   if (cloud) {
     if (!online) {
@@ -24,7 +27,7 @@ export default function AppHeader({
   }
 
   return (
-    <header className="app-header">
+    <header className="app-header no-print">
       <div className="header-inner">
         <div className="user-meta">
           <span className="school-pill">{SCHOOL_NAME}</span>
@@ -34,6 +37,9 @@ export default function AppHeader({
           </span>
           <button type="button" className="edit-profile-btn" onClick={onEditProfile}>
             정보 수정
+          </button>
+          <button type="button" className="edit-profile-btn" onClick={onSignOut}>
+            로그아웃
           </button>
           {cloud ? (
             <button
@@ -45,35 +51,68 @@ export default function AppHeader({
               {syncLabel}
             </button>
           ) : (
-            <span
-              className={syncClass}
-              title="Supabase 환경변수가 아직 설정되지 않아 로컬 모드로 동작 중"
-            >
-              {syncLabel}
-            </span>
+            <span className={syncClass}>{syncLabel}</span>
           )}
         </div>
 
-        {isTeacher && (
-          <nav className="mode-switch" aria-label="앱 모드 전환">
-            <button
-              type="button"
-              className={`mode-btn ${isTeacherView ? 'active' : ''}`}
-              aria-current={isTeacherView ? 'page' : undefined}
-              onClick={() => onNavigate('/teacher/submissions')}
-            >
-              교사용 (제출 확인·전송)
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${!isTeacherView ? 'active' : ''}`}
-              aria-current={!isTeacherView ? 'page' : undefined}
-              onClick={() => onNavigate('/')}
-            >
-              학생 화면 미리보기
-            </button>
-          </nav>
-        )}
+        <div className="header-nav-group">
+          {!isTeacherView && (
+            <nav className="mode-switch" aria-label="학생 메뉴">
+              <button
+                type="button"
+                className={`mode-btn ${!currentSection || currentSection === 'subject' ? 'active' : ''}`}
+                onClick={() => onNavigate('/')}
+              >
+                🏠 홈
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${currentSection === 'problems' ? 'active' : ''}`}
+                onClick={() => onNavigate('/problems')}
+              >
+                ⭐ 별표·세모
+                {unresolvedProblemsCount > 0 && (
+                  <span className="tab-badge">{unresolvedProblemsCount}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${currentSection === 'history' ? 'active' : ''}`}
+                onClick={() => onNavigate('/history')}
+              >
+                📚 제출 기록
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${currentSection === 'report' ? 'active' : ''}`}
+                onClick={() => onNavigate('/report')}
+              >
+                📄 주간 리포트
+              </button>
+            </nav>
+          )}
+
+          {isTeacher && (
+            <nav className="mode-switch" aria-label="앱 모드 전환">
+              <button
+                type="button"
+                className={`mode-btn ${isTeacherView ? 'active' : ''}`}
+                aria-current={isTeacherView ? 'page' : undefined}
+                onClick={() => onNavigate('/teacher/submissions')}
+              >
+                교사용
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${!isTeacherView ? 'active' : ''}`}
+                aria-current={!isTeacherView ? 'page' : undefined}
+                onClick={() => onNavigate('/')}
+              >
+                학생 화면
+              </button>
+            </nav>
+          )}
+        </div>
       </div>
     </header>
   );

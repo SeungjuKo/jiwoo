@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { formatDateTime, formatKoreanDate } from '../../lib/date';
 
-export default function SubmissionCard({ sub, expanded, onToggleExpand, onReply, onDelete }) {
+export default function SubmissionCard({
+  sub,
+  expanded,
+  onToggleExpand,
+  onReply,
+  onDelete,
+  onOpenPhoto,
+}) {
   const [draft, setDraft] = useState(sub.teacherReply || '');
   const [saving, setSaving] = useState(false);
   const unread = !sub.readAt;
@@ -24,6 +31,7 @@ export default function SubmissionCard({ sub, expanded, onToggleExpand, onReply,
           </span>
           <span className="hw-date-tag">제출 시각: {formatDateTime(sub.submittedAt)}</span>
           {sub.syncStatus !== 'synced' && <span className="hw-flag overdue">서버 미전송</span>}
+          {sub.photos?.length > 0 && <span className="hw-flag upcoming">📷 사진 {sub.photos.length}</span>}
           {sub.teacherReply && <span className="hw-flag replied">답변 완료</span>}
         </div>
         <div className="row-actions">
@@ -60,6 +68,21 @@ export default function SubmissionCard({ sub, expanded, onToggleExpand, onReply,
       {sub.memo && (
         <div className="submission-memo">
           <strong>📝 학생 질문 메모:</strong> {sub.memo}
+        </div>
+      )}
+
+      {sub.photos?.length > 0 && (
+        <div className="photo-strip">
+          {sub.photos.map((photo, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className="photo-thumb-btn"
+              onClick={() => onOpenPhoto(photo)}
+            >
+              <img src={photo.url} alt={photo.name || `학생 첨부 사진 ${idx + 1}`} />
+            </button>
+          ))}
         </div>
       )}
 

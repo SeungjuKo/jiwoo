@@ -1,23 +1,39 @@
 import { useState } from 'react';
-import { TEACHER_NAME } from '../../constants';
 import { SUBJECTS, createDefaultHomeworks } from '../../data/checklists';
 import { formatKoreanDate } from '../../lib/date';
 import { createId } from '../../lib/id';
+import ProblemTracker from '../student/ProblemTracker';
+import WeeklyReport from '../student/WeeklyReport';
+import ChecklistEditor from './ChecklistEditor';
 import HomeworkSendForm from './HomeworkSendForm';
+import LessonScheduleForm from './LessonScheduleForm';
 import SentHomeworkList from './SentHomeworkList';
 import StudentOverview from './StudentOverview';
 import SubmissionList from './SubmissionList';
 
 const EMPTY_FILTERS = { student: '', subject: '', date: '', unreadOnly: false };
 
-export default function TeacherPanel({ tab, showComplete, data, feedback, navigate, onCopyShareLink }) {
+export default function TeacherPanel({
+  profile,
+  tab,
+  showComplete,
+  data,
+  feedback,
+  navigate,
+  onCopyShareLink,
+  onCopyText,
+  onOpenPhoto,
+}) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [editingHw, setEditingHw] = useState(null);
   const [sentResult, setSentResult] = useState(null);
-  const { state, cloud, today } = data;
+  const [reportStudent, setReportStudent] = useState(null);
+
+  const { state, cloud, today, checklistTemplates } = data;
   const { confirm, showToast } = feedback;
 
   const unreadCount = state.submissions.filter((s) => !s.readAt).length;
+  const unresolvedProblems = state.problems.filter((p) => !p.resolved).length;
 
   const handleSubmitHomework = async (values) => {
     if (editingHw) {
@@ -42,14 +58,19 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
     return ok;
   };
 
-  const handleSendDefaultSet = async (date) => {
+  const handleSendDefaultSet = async (date, targetStudentId) => {
     const confirmed = await confirm({
       title: '수학 기본 3단계 숙제를 보낼까요?',
-      message: `${formatKoreanDate(date)} 날짜로 개념복습 · 첫 문제풀이 · 수업 문제 복습 3개가 전송됩니다. 이미 보낸 날짜라면 내용이 기본값으로 덮어써집니다.`,
+      message: `${formatKoreanDate(date)} 날짜로 개념복습 · 첫 문제풀이 · 수업 문제 복습 3개가 전송됩니다.`,
       confirmText: '보내기',
     });
     if (!confirmed) return;
-    const ok = await data.sendHomeworks(createDefaultHomeworks(date));
+    const list = createDefaultHomeworks(date).map((h) => ({
+      ...h,
+      id: targetStudentId ? `${h.id}_${targetStudentId.slice(0, 8)}` : h.id,
+      targetStudentId: targetStudentId || '',
+    }));
+    const ok = await data.sendHomeworks(list);
     if (ok) {
       setSentResult({ subjectName: '수학영역', title: '기본 3단계 숙제 세트', date });
       navigate('/teacher/send/complete');
@@ -81,6 +102,17 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
     if (await data.deleteSubmission(sub.id)) showToast('제출 내역이 삭제되었습니다.');
   };
 
+  const handleDeleteProblem = async (p) => {
+    const confirmed = await confirm({
+      title: '문제 기록을 삭제할까요?',
+      message: `'${p.location}' 기록을 삭제합니다.`,
+      confirmText: '삭제',
+      danger: true,
+    });
+    if (!confirmed) return;
+    if (await data.deleteProblem(p.id)) showToast('문제 기록이 삭제되었습니다.');
+  };
+
   const handleReply = async (subId, text) => {
     if (await data.replyToSubmission(subId, text)) {
       showToast(text.trim() ? '답변이 저장되었습니다.' : '답변이 삭제되었습니다.');
@@ -88,17 +120,44 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
   };
 
   const tabs = [
-    { id: 'submissions', label: `📥 제출 내역 확인 (${state.submissions.length})`, badge: unreadCount },
+    { id: 'submissions', label: `📥 제출 내역 (${state.submissions.length})`, badge: unreadCount },
+    { id: 'problems', label: '⭐ 별표·세모', badge: unresolvedProblems },
     { id: 'students', label: '👥 학생별 현황' },
-    { id: 'send', label: '📤 숙제 전송 및 관리' },
+    { id: 'send', label: '📤 숙제 전송' },
+    { id: 'settings', label: '⚙️ 체크리스트·일정' },
   ];
+
+  // 특정 학생 주간 리포트 보기 모드
+  if (reportStudent) {
+    const studentHws = state.homeworks.filter(
+      (h) => !h.targetStudentId || h.targetStudentId === reportStudent.key
+    );
+    const studentSubs = state.submissions.filter(
+      (s) => (s.studentId || `${s.studentName}::${s.studentNickname}`) === reportStudent.key
+    );
+    const studentProbs = state.problems.filter((p) => p.studentId === reportStudent.key);
+
+    return (
+      <WeeklyReport
+        studentName={reportStudent.name}
+        studentNickname={reportStudent.nickname}
+        today={today}
+        homeworks={studentHws}
+        doneIds={reportStudent.doneIds}
+        submissions={studentSubs}
+        problems={studentProbs}
+        onBack={() => setReportStudent(null)}
+        onCopySummary={onCopyText}
+      />
+    );
+  }
 
   return (
     <section>
       <div className="hero-banner hero-teacher">
         <div>
-          <h2>👩‍🏫 {TEACHER_NAME} 선생님 전용 관리 페이지</h2>
-          <div className="hero-date">학생이 제출한 체크리스트 확인 및 오늘의 숙제 전송</div>
+          <h2>👩‍🏫 {profile.name} 선생님 전용 관리 페이지</h2>
+          <div className="hero-date">제출 내역 확인 · 숙제 전송 · 체크리스트 및 수업 일정 관리</div>
         </div>
         <nav className="mode-switch tab-switch" aria-label="교사 메뉴">
           {tabs.map((t) => (
@@ -126,11 +185,23 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
           onMarkRead={data.markSubmissionRead}
           onReply={handleReply}
           onDelete={handleDeleteSubmission}
+          onOpenPhoto={onOpenPhoto}
+        />
+      )}
+
+      {tab === 'problems' && (
+        <ProblemTracker
+          problems={state.problems}
+          isTeacherView
+          onToggleResolved={data.toggleProblemResolved}
+          onDelete={handleDeleteProblem}
         />
       )}
 
       {tab === 'students' && (
         <StudentOverview
+          teacherId={profile.id}
+          students={state.students}
           submissions={state.submissions}
           progress={state.progress}
           homeworks={state.homeworks}
@@ -139,6 +210,7 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
             setFilters({ ...EMPTY_FILTERS, student: key });
             navigate('/teacher/submissions');
           }}
+          onOpenReport={(row) => setReportStudent(row)}
         />
       )}
 
@@ -178,6 +250,8 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
           <HomeworkSendForm
             key={editingHw?.id || 'new'}
             editingHw={editingHw}
+            checklistTemplates={checklistTemplates}
+            students={state.students}
             cloud={cloud}
             onSubmit={handleSubmitHomework}
             onCancelEdit={() => setEditingHw(null)}
@@ -187,6 +261,7 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
           <SentHomeworkList
             homeworks={state.homeworks}
             progress={state.progress}
+            students={state.students}
             today={today}
             editingId={editingHw?.id}
             onEdit={(hw) => {
@@ -194,6 +269,47 @@ export default function TeacherPanel({ tab, showComplete, data, feedback, naviga
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onDelete={handleDeleteHomework}
+          />
+        </div>
+      )}
+
+      {tab === 'settings' && (
+        <div className="settings-stack">
+          <LessonScheduleForm
+            key={`${state.nextLesson.date}_${state.nextLesson.time}_${state.nextLesson.note}`}
+            nextLesson={state.nextLesson}
+            onSave={async (lesson) => {
+              if (await data.saveNextLesson(lesson)) {
+                showToast(lesson.date ? '다음 수업 일정이 저장되었습니다.' : '수업 일정이 비워졌습니다.');
+                return true;
+              }
+              return false;
+            }}
+          />
+          <ChecklistEditor
+            checklistTemplates={checklistTemplates}
+            customChecklists={state.customChecklists}
+            onSave={async (subjectId, groups) => {
+              if (await data.saveCustomChecklist(subjectId, groups)) {
+                showToast('체크리스트가 저장되었습니다.');
+                return true;
+              }
+              return false;
+            }}
+            onReset={async (subjectId) => {
+              const ok = await confirm({
+                title: '기본 체크리스트로 복원할까요?',
+                message: '수정한 항목들이 초기 기본값으로 되돌아갑니다.',
+                confirmText: '복원',
+                danger: true,
+              });
+              if (!ok) return false;
+              if (await data.resetCustomChecklist(subjectId)) {
+                showToast('기본 체크리스트로 복원되었습니다.');
+                return true;
+              }
+              return false;
+            }}
           />
         </div>
       )}

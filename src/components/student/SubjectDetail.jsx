@@ -1,15 +1,18 @@
-import { useState } from 'react';
-import { CHECKLIST_TEMPLATES } from '../../data/checklists';
+import { useRef, useState } from 'react';
+import { MAX_QUESTION_PHOTOS } from '../../constants';
 import { formatDateTime } from '../../lib/date';
 import { classifyHomeworks } from '../../lib/homework';
+import { uploadQuestionPhoto } from '../../lib/image';
 import ChecklistGroup from './ChecklistGroup';
 import HomeworkItem from './HomeworkItem';
 
 export default function SubjectDetail({
   subject,
+  studentId,
   today,
   homeworks,
   doneIds,
+  checklistGroups,
   todayChecklist,
   memo,
   submissions,
@@ -23,9 +26,15 @@ export default function SubjectDetail({
   onSubmit,
   onRetry,
   onCopyShareLink,
+  onOpenPhoto,
+  onNotify,
 }) {
   const [showPastDone, setShowPastDone] = useState(false);
-  const groups = CHECKLIST_TEMPLATES[subject.id] || [];
+  const [photos, setPhotos] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [clearMemoAfterSubmit, setClearMemoAfterSubmit] = useState(true);
+  const fileInputRef = useRef(null);
+
   const { today: todayHws, overdue, upcoming, pastDone } = classifyHomeworks(
     homeworks,
     today,
@@ -35,6 +44,34 @@ export default function SubjectDetail({
   const latest = submissions[0];
   const failed = submissions.filter((s) => s.syncStatus === 'failed' || s.syncStatus === 'pending');
   const replies = submissions.filter((s) => s.teacherReply).slice(0, 3);
+
+  const handleFileChange = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = MAX_QUESTION_PHOTOS - photos.length;
+    if (remaining <= 0) {
+      onNotify?.(`사진은 최대 ${MAX_QUESTION_PHOTOS}장까지 첨부할 수 있습니다.`);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const uploaded = [];
+      for (const file of files.slice(0, remaining)) {
+        if (!file.type.startsWith('image/')) continue;
+        uploaded.push(await uploadQuestionPhoto(file, studentId));
+      }
+      if (uploaded.length > 0) {
+        setPhotos((prev) => [...prev, ...uploaded]);
+      }
+    } catch (err) {
+      onNotify?.(err?.message || '사진을 처리하지 못했습니다.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const renderList = (list, variant) =>
     list.map((hw) => (
@@ -113,8 +150,11 @@ export default function SubjectDetail({
           <div className="section-card">
             <div className="section-head">
               <h3>
-                <label htmlFor="memo-area">📝 수업 전 질문 &amp; 막힌 지점 메모</label>
+                <label htmlFor="memo-area">📝 수업 전 질문 &amp; 풀이 사진</label>
               </h3>
+              <span className="cl-count">
+                사진 {photos.length}/{MAX_QUESTION_PHOTOS}
+              </span>
             </div>
             <textarea
               id="memo-area"
@@ -123,6 +163,57 @@ export default function SubjectDetail({
               onChange={(e) => onMemoChange(e.target.value)}
               placeholder="예: 수학의 바이블 p.84 유제 3번 - 치환까지는 했는데 범위 설정에서 막혔습니다."
             />
+
+            <div className="photo-upload-row">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-only"
+                onChange={handleFileChange}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={uploading || photos.length >= MAX_QUESTION_PHOTOS}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploading ? '사진 처리 중...' : '📷 풀이·문제 사진 첨부'}
+              </button>
+              <label className="check-inline">
+                <input
+                  type="checkbox"
+                  checked={clearMemoAfterSubmit}
+                  onChange={(e) => setClearMemoAfterSubmit(e.target.checked)}
+                />
+                제출 후 메모 비우기
+              </label>
+            </div>
+
+            {photos.length > 0 && (
+              <div className="photo-strip">
+                {photos.map((photo, idx) => (
+                  <div key={idx} className="photo-thumb-wrap">
+                    <button
+                      type="button"
+                      className="photo-thumb-btn"
+                      onClick={() => onOpenPhoto(photo)}
+                    >
+                      <img src={photo.url} alt={photo.name || `첨부 사진 ${idx + 1}`} />
+                    </button>
+                    <button
+                      type="button"
+                      className="photo-remove-btn"
+                      aria-label="사진 삭제"
+                      onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {replies.length > 0 && (
@@ -156,7 +247,7 @@ export default function SubjectDetail({
               </span>
             </div>
 
-            {groups.map((group) => (
+            {checklistGroups.map((group) => (
               <ChecklistGroup
                 key={group.id}
                 group={group}
@@ -184,8 +275,11 @@ export default function SubjectDetail({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={onSubmit}
-                  disabled={submitting}
+                  onClick={() => {
+                    onSubmit({ photos, clearMemo: clearMemoAfterSubmit });
+                    setPhotos([]);
+                  }}
+                  disabled={submitting || uploading}
                 >
                   {submitting ? '제출 중...' : '제출하기'}
                 </button>

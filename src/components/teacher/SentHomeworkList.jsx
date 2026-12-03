@@ -9,9 +9,23 @@ const RANGE_OPTIONS = [
   { id: 'all', label: '전체' },
 ];
 
-export default function SentHomeworkList({ homeworks, progress, today, editingId, onEdit, onDelete }) {
+export default function SentHomeworkList({
+  homeworks,
+  progress,
+  students,
+  today,
+  editingId,
+  onEdit,
+  onDelete,
+}) {
   const [range, setRange] = useState('today');
   const [subject, setSubject] = useState('');
+
+  const studentMap = useMemo(() => {
+    const map = new Map();
+    students.forEach((s) => map.set(s.id, `${s.name} (${s.nickname})`));
+    return map;
+  }, [students]);
 
   const doneByHomework = useMemo(() => {
     const map = new Map();
@@ -75,12 +89,16 @@ export default function SentHomeworkList({ homeworks, progress, today, editingId
         filtered.map((hw) => {
           const subj = SUBJECTS.find((s) => s.id === hw.subject) || SUBJECTS[0];
           const doneStudents = doneByHomework.get(hw.id) || [];
+          const targetLabel = hw.targetStudentId
+            ? studentMap.get(hw.targetStudentId) || '지정 학생'
+            : '전체 학생';
           return (
             <div key={hw.id} className={`sent-item ${editingId === hw.id ? 'editing' : ''}`}>
               <div className="sent-item-top">
-                <div>
+                <div className="submission-title">
                   <span className="hw-tag">{subj.name}</span>
-                  <span className="hw-date-tag sent-date">{formatKoreanDate(hw.date)}</span>
+                  <span className="hw-flag upcoming">{targetLabel}</span>
+                  <span className="hw-date-tag">{formatKoreanDate(hw.date)}</span>
                 </div>
                 <div className="row-actions">
                   <button type="button" className="reset-btn" onClick={() => onEdit(hw)}>

@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { TEACHER_NAME, TEACHER_NICKNAME } from '../../constants';
 import { formatDateTime } from '../../lib/date';
 import {
   buildDailyStats,
@@ -8,42 +7,55 @@ import {
   summarizeDailyStats,
 } from '../../lib/stats';
 
-const TEACHER_KEY = `${TEACHER_NAME}::${TEACHER_NICKNAME}`;
-
 /** 학생별 학습 현황 요약 (교사용) */
-export default function StudentOverview({ submissions, progress, homeworks, today, onSelectStudent }) {
+export default function StudentOverview({
+  teacherId,
+  students,
+  submissions,
+  progress,
+  homeworks,
+  today,
+  onSelectStudent,
+  onOpenReport,
+}) {
   const rows = useMemo(() => {
-    const students = new Map();
+    const map = new Map();
     const ensure = (key, name, nickname) => {
-      if (!key || key === TEACHER_KEY) return null;
-      if (!students.has(key)) students.set(key, { key, name, nickname, subs: [], doneIds: new Set() });
-      return students.get(key);
+      if (!key || key === teacherId) return null;
+      if (!map.has(key)) map.set(key, { key, name, nickname, subs: [], doneIds: new Set() });
+      return map.get(key);
     };
+
+    (students || []).forEach((st) => ensure(st.id, st.name, st.nickname));
     submissions.forEach((s) => {
-      ensure(`${s.studentName}::${s.studentNickname}`, s.studentName, s.studentNickname)?.subs.push(s);
+      const key = s.studentId || `${s.studentName}::${s.studentNickname}`;
+      ensure(key, s.studentName, s.studentNickname)?.subs.push(s);
     });
     progress.forEach((p) => {
       const st = ensure(p.studentKey, p.studentName, p.studentNickname);
       if (st && p.done) st.doneIds.add(p.homeworkId);
     });
 
-    return [...students.values()].map((st) => {
+    return [...map.values()].map((st) => {
+      const targetHws = homeworks.filter(
+        (h) => !h.targetStudentId || h.targetStudentId === st.key
+      );
       const daily = buildDailyStats({
         todayIso: today,
         days: 7,
-        homeworks,
+        homeworks: targetHws,
         doneIds: st.doneIds,
         submissions: st.subs,
       });
       return {
         ...st,
         summary: summarizeDailyStats(daily),
-        streak: computeStreak(collectActiveDates(st.subs, homeworks, st.doneIds), today),
+        streak: computeStreak(collectActiveDates(st.subs, targetHws, st.doneIds), today),
         lastSubmittedAt: st.subs[0]?.submittedAt || null,
         unread: st.subs.filter((s) => !s.readAt).length,
       };
     });
-  }, [submissions, progress, homeworks, today]);
+  }, [teacherId, students, submissions, progress, homeworks, today]);
 
   return (
     <div className="section-card">
@@ -52,7 +64,7 @@ export default function StudentOverview({ submissions, progress, homeworks, toda
         <span className="cl-count">최근 7일 기준</span>
       </div>
       {rows.length === 0 ? (
-        <div className="empty-box">아직 학습 기록이 있는 학생이 없습니다.</div>
+        <div className="empty-box">아직 가입하거나 학습 기록이 있는 학생이 없습니다.</div>
       ) : (
         <div className="table-wrap">
           <table className="overview-table">
@@ -87,9 +99,22 @@ export default function StudentOverview({ submissions, progress, homeworks, toda
                   <td>{r.lastSubmittedAt ? formatDateTime(r.lastSubmittedAt) : '-'}</td>
                   <td>{r.unread > 0 ? <span className="unread-count">{r.unread}</span> : '-'}</td>
                   <td>
-                    <button type="button" className="reset-btn" onClick={() => onSelectStudent(r.key)}>
-                      제출 내역 보기
-                    </button>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="reset-btn"
+                        onClick={() => onSelectStudent(r.key)}
+                      >
+                        제출 내역
+                      </button>
+                      <button
+                        type="button"
+                        className="reset-btn"
+                        onClick={() => onOpenReport(r)}
+                      >
+                        주간 리포트
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

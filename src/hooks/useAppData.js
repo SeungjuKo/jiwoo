@@ -2,15 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHECKLIST_TEMPLATES, createDefaultHomeworks } from '../data/checklists';
 import {
   CHECKLIST_RETENTION_DAYS,
-  LEGACY_STORAGE_KEY,
-  SCHOOL_NAME,
+  LEGACY_STORAGE_KEYS,
   STORAGE_KEY,
   checkIsTeacher,
   getStudentKey,
 } from '../constants';
+import { listLocalStudents } from '../lib/auth';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getTodayISO } from '../lib/date';
-import { useToday } from './useToday';
 import { createId } from '../lib/id';
 import { readSharedParams } from '../lib/share';
 import {
@@ -22,6 +21,9 @@ import {
 import {
   homeworkFromRow,
   homeworkToRow,
+  homeworkToRowLegacy,
+  problemFromRow,
+  problemToRow,
   progressFromRow,
   progressId,
   progressToRow,
@@ -31,6 +33,10 @@ import {
   submissionToRow,
   submissionToRowLegacy,
 } from '../lib/mappers';
+import { useToday } from './useToday';
+
+const EMPTY_STUDENT_STATE = { checklists: {}, memos: {}, updatedAt: null };
+const EMPTY_NEXT_LESSON = { date: '', time: '', note: '' };
 
 function isMissingSchemaError(err) {
   if (!err) return false;
@@ -46,8 +52,6 @@ function isMissingSchemaError(err) {
   );
 }
 
-const EMPTY_STUDENT_STATE = { checklists: {}, memos: {}, updatedAt: null };
-
 function sortHomeworks(list) {
   return [...list].sort((a, b) => {
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
@@ -59,6 +63,13 @@ function sortSubmissions(list) {
   return [...list].sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
 }
 
+function sortProblems(list) {
+  return [...list].sort((a, b) => {
+    if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
 function upsertById(list, item) {
   const idx = list.findIndex((x) => x.id === item.id);
   if (idx === -1) return [item, ...list];
@@ -67,75 +78,27 @@ function upsertById(list, item) {
   return next;
 }
 
-/** 이전 버전(v1) localStorage 데이터를 v2 구조로 변환 */
-function migrateLegacyState(legacy, base) {
-  const today = getTodayISO();
-  const profile = { ...base.profile, ...(legacy.profile || {}), school: SCHOOL_NAME };
-  const studentKey = getStudentKey(profile);
-  const legacyHomeworks = Array.isArray(legacy.homeworks) ? legacy.homeworks : [];
-
-  const progress = studentKey
-    ? legacyHomeworks
-        .filter((h) => h && h.done)
-        .map((h) => ({
-          id: progressId(studentKey, h.id),
-          homeworkId: h.id,
-          studentKey,
-          studentName: profile.name,
-          studentNickname: profile.nickname,
-          done: true,
-          updatedAt: new Date().toISOString(),
-        }))
-    : [];
-
-  const studentStates = studentKey
-    ? {
-        [studentKey]: {
-          checklists:
-            legacy.checklist && Object.keys(legacy.checklist).length > 0
-              ? { [today]: legacy.checklist }
-              : {},
-          memos: legacy.memos || {},
-          updatedAt: new Date().toISOString(),
-        },
-      }
-    : {};
-
-  return {
-    ...base,
-    profile,
-    // eslint-disable-next-line no-unused-vars
-    homeworks: legacyHomeworks.map(({ done, ...rest }) => rest),
-    progress,
-    submissions: (Array.isArray(legacy.submissions) ? legacy.submissions : []).map((s) => ({
-      teacherReply: '',
-      teacherRepliedAt: null,
-      readAt: null,
-      ...s,
-      syncStatus: 'synced',
-    })),
-    studentStates,
-  };
-}
-
-function loadInitialState() {
+function loadInitialData() {
   const base = {
-    profile: { school: SCHOOL_NAME, name: '', nickname: '' },
     homeworks: isSupabaseConfigured ? [] : createDefaultHomeworks(getTodayISO()),
     progress: [],
     submissions: [],
     studentStates: {},
+    problems: [],
+    customChecklists: {},
+    nextLesson: EMPTY_NEXT_LESSON,
+    students: [],
   };
 
   let state = base;
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      LEGACY_STORAGE_KEYS.map((k) => localStorage.getItem(k)).find(Boolean);
+    if (raw) {
+      const parsed = JSON.parse(raw);
       state = {
         ...base,
-        ...parsed,
-        profile: { ...base.profile, ...(parsed.profile || {}), school: SCHOOL_NAME },
         homeworks: Array.isArray(parsed.homeworks) ? parsed.homeworks : base.homeworks,
         progress: Array.isArray(parsed.progress) ? parsed.progress : [],
         submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
@@ -143,16 +106,21 @@ function loadInitialState() {
           parsed.studentStates && typeof parsed.studentStates === 'object'
             ? parsed.studentStates
             : {},
+        problems: Array.isArray(parsed.problems) ? parsed.problems : [],
+        customChecklists:
+          parsed.customChecklists && typeof parsed.customChecklists === 'object'
+            ? parsed.customChecklists
+            : {},
+        nextLesson:
+          parsed.nextLesson && typeof parsed.nextLesson === 'object'
+            ? { ...EMPTY_NEXT_LESSON, ...parsed.nextLesson }
+            : EMPTY_NEXT_LESSON,
       };
-    } else {
-      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (legacy) state = migrateLegacyState(JSON.parse(legacy), base);
     }
   } catch (e) {
-    console.error('저장된 데이터를 불러오지 못했습니다:', e);
+    console.error('로컬 데이터 로드 실패:', e);
   }
 
-  // 공유 링크(?hw=, ?sub=)로 전달된 데이터 반영 후 URL 정리
   const shared = readSharedParams(window.location.search);
   if (shared.homeworks.length > 0) {
     const existing = new Set(state.homeworks.map((h) => h.id));
@@ -170,41 +138,66 @@ function loadInitialState() {
     ...state,
     homeworks: sortHomeworks(state.homeworks),
     submissions: sortSubmissions(state.submissions),
+    problems: sortProblems(state.problems),
+    students: isSupabaseConfigured ? [] : listLocalStudents(),
   };
 }
 
 /**
- * 앱 전체 데이터(숙제, 학생별 진행 상태, 체크리스트, 제출 내역)와
+ * 앱 전체 데이터(숙제, 학생별 진행 상태, 체크리스트, 제출, 오답 트래커, 커스텀 체크리스트, 수업 일정)와
  * Supabase 동기화 / localStorage 폴백을 담당하는 훅.
  */
-export function useAppData({ notify, onNewHomework } = {}) {
-  const [state, setState] = useState(loadInitialState);
+export function useAppData({ profile, notify, onNewHomework } = {}) {
+  const [state, setState] = useState(loadInitialData);
   const [syncing, setSyncing] = useState(false);
-  // 서버의 학생 상태를 한 번 이상 불러온 학생 키 (불러오기 전에는 서버로 덮어쓰지 않음)
   const [loadedStateKey, setLoadedStateKey] = useState(null);
   const today = useToday();
+
   const stateRef = useRef(state);
   stateRef.current = state;
-
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
   const notifyRef = useRef(notify);
   const newHwRef = useRef(onNewHomework);
   notifyRef.current = notify;
   newHwRef.current = onNewHomework;
   const say = useCallback((msg) => notifyRef.current?.(msg), []);
 
-  const { profile } = state;
   const studentKey = getStudentKey(profile);
   const isTeacher = checkIsTeacher(profile);
   const cloud = isSupabaseConfigured && !!supabase;
 
-  // 로컬 저장 (Supabase 사용 시에도 오프라인 캐시로 활용)
+  // 로컬 캐시 저장
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      // eslint-disable-next-line no-unused-vars
+      const { students, ...persistable } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
     } catch (e) {
       console.error('localStorage 저장 실패:', e);
     }
   }, [state]);
+
+  // 로컬 모드에서 학생 목록 갱신
+  useEffect(() => {
+    if (!cloud && profile) {
+      setState((prev) => ({ ...prev, students: listLocalStudents() }));
+    }
+  }, [cloud, profile]);
+
+  /** 기본 체크리스트 + 교사 커스텀 체크리스트 병합 */
+  const checklistTemplates = useMemo(
+    () => ({ ...CHECKLIST_TEMPLATES, ...state.customChecklists }),
+    [state.customChecklists]
+  );
+
+  /** 학생에게 보이는 숙제(전체 대상 + 본인 배정 숙제) */
+  const visibleHomeworks = useMemo(() => {
+    if (isTeacher) return state.homeworks;
+    return state.homeworks.filter(
+      (h) => !h.targetStudentId || h.targetStudentId === studentKey
+    );
+  }, [state.homeworks, isTeacher, studentKey]);
 
   const myState = state.studentStates[studentKey] || EMPTY_STUDENT_STATE;
   const todayChecklist = getChecklistForDate(myState.checklists, today);
@@ -220,9 +213,18 @@ export function useAppData({ notify, onNewHomework } = {}) {
   const mySubmissions = useMemo(
     () =>
       state.submissions.filter(
-        (s) => s.studentName === profile.name && s.studentNickname === profile.nickname
+        (s) =>
+          (s.studentId && s.studentId === studentKey) ||
+          (!s.studentId &&
+            s.studentName === profile?.name &&
+            s.studentNickname === profile?.nickname)
       ),
-    [state.submissions, profile.name, profile.nickname]
+    [state.submissions, studentKey, profile?.name, profile?.nickname]
+  );
+
+  const myProblems = useMemo(
+    () => state.problems.filter((p) => isTeacher || p.studentId === studentKey),
+    [state.problems, isTeacher, studentKey]
   );
 
   /* ------------------------------ 클라우드 동기화 ------------------------------ */
@@ -232,15 +234,9 @@ export function useAppData({ notify, onNewHomework } = {}) {
   const pushSubmission = useCallback(
     async (submission) => {
       if (!cloud) return true;
-      let { error } = await supabase
-        .from('submissions')
-        .upsert(submissionToRow(submission));
+      let { error } = await supabase.from('submissions').upsert(submissionToRow(submission));
       if (error && isMissingSchemaError(error)) {
-        // 아직 새 스키마(teacher_reply, read_at 등)가 반영되지 않은 경우 구 스키마로 재시도
-        console.warn('새 제출 컬럼이 없어 구 스키마로 전송합니다. schema.sql을 실행해 주세요.');
-        ({ error } = await supabase
-          .from('submissions')
-          .upsert(submissionToRowLegacy(submission)));
+        ({ error } = await supabase.from('submissions').upsert(submissionToRowLegacy(submission)));
       }
       if (error) {
         console.error('제출 저장 오류:', error);
@@ -268,54 +264,73 @@ export function useAppData({ notify, onNewHomework } = {}) {
   }, [cloud, pushSubmission]);
 
   const fetchCloudData = useCallback(async () => {
-    if (!cloud) return;
-    const current = stateRef.current;
-    const key = getStudentKey(current.profile);
-    const teacher = checkIsTeacher(current.profile);
+    const prof = profileRef.current;
+    if (!cloud || !prof) return;
+    const key = getStudentKey(prof);
+    const teacher = checkIsTeacher(prof);
     setSyncing(true);
-    try {
-      let subQuery = supabase
-        .from('submissions')
-        .select('*')
-        .order('submitted_at', { ascending: false });
-      let progQuery = supabase.from('homework_progress').select('*');
-      if (!teacher) {
-        subQuery = subQuery
-          .eq('student_name', current.profile.name)
-          .eq('student_nickname', current.profile.nickname);
-        progQuery = progQuery.eq('student_key', key || '__none__');
-      }
 
-      const [hwRes, subRes, progRes, stateRes] = await Promise.all([
+    try {
+      const [
+        hwRes,
+        subRes,
+        progRes,
+        stateRes,
+        probRes,
+        clRes,
+        setRes,
+        studRes,
+      ] = await Promise.all([
         supabase.from('homeworks').select('*').order('date', { ascending: false }),
-        subQuery,
-        progQuery,
+        supabase.from('submissions').select('*').order('submitted_at', { ascending: false }),
+        supabase.from('homework_progress').select('*'),
         key
           ? supabase.from('student_states').select('*').eq('id', key).maybeSingle()
           : Promise.resolve({ data: null, error: null }),
+        supabase.from('problem_logs').select('*').order('created_at', { ascending: false }),
+        supabase.from('custom_checklists').select('*'),
+        supabase.from('app_settings').select('*').eq('id', 'next_lesson').maybeSingle(),
+        teacher
+          ? supabase.from('profiles').select('*').eq('role', 'student').order('name')
+          : Promise.resolve({ data: [], error: null }),
       ]);
+
       if (hwRes.error) throw hwRes.error;
       if (subRes.error) throw subRes.error;
-      if (progRes.error && !isMissingSchemaError(progRes.error)) throw progRes.error;
-      if (stateRes.error && !isMissingSchemaError(stateRes.error)) throw stateRes.error;
-      if (progRes.error || stateRes.error) {
-        console.warn('새 Supabase 테이블이 아직 없습니다. supabase/schema.sql을 실행해 주세요.');
-      }
+
+      const optionalErrors = [progRes, stateRes, probRes, clRes, setRes, studRes].filter(
+        (r) => r.error && !isMissingSchemaError(r.error)
+      );
+      if (optionalErrors.length > 0) throw optionalErrors[0].error;
 
       let homeworks = (hwRes.data || []).map(homeworkFromRow);
 
-      // 테이블이 비어 있으면 교사 접속 시에만 기본 수학 3단계 숙제를 시드
       if (homeworks.length === 0 && teacher) {
         const defaults = createDefaultHomeworks(getTodayISO()).map((h) => ({
           ...h,
           createdAt: new Date().toISOString(),
         }));
-        const { error } = await supabase.from('homeworks').upsert(defaults.map(homeworkToRow));
+        let { error } = await supabase.from('homeworks').upsert(defaults.map(homeworkToRow));
+        if (error && isMissingSchemaError(error)) {
+          ({ error } = await supabase.from('homeworks').upsert(defaults.map(homeworkToRowLegacy)));
+        }
         if (!error) homeworks = defaults;
       }
 
       const serverSubs = (subRes.data || []).map(submissionFromRow);
       const serverSubIds = new Set(serverSubs.map((s) => s.id));
+
+      const customChecklists = {};
+      (clRes.data || []).forEach((row) => {
+        if (row.subject_id && Array.isArray(row.groups)) {
+          customChecklists[row.subject_id] = row.groups;
+        }
+      });
+
+      const nextLesson =
+        setRes.data?.value && typeof setRes.data.value === 'object'
+          ? { ...EMPTY_NEXT_LESSON, ...setRes.data.value }
+          : EMPTY_NEXT_LESSON;
 
       setState((prev) => {
         const unsynced = prev.submissions.filter(
@@ -337,12 +352,23 @@ export function useAppData({ notify, onNewHomework } = {}) {
         } else if (key) {
           lastSyncedStudentStateRef.current = null;
         }
+
         return {
           ...prev,
           homeworks: sortHomeworks(homeworks),
           progress: (progRes.data || []).map(progressFromRow),
           submissions: sortSubmissions([...unsynced, ...serverSubs]),
           studentStates,
+          problems: sortProblems((probRes.data || []).map(problemFromRow)),
+          customChecklists,
+          nextLesson,
+          students: (studRes.data || []).map((r) => ({
+            id: r.id,
+            username: r.username,
+            name: r.name,
+            nickname: r.nickname,
+            role: r.role,
+          })),
         };
       });
       if (key) setLoadedStateKey(key);
@@ -355,13 +381,11 @@ export function useAppData({ notify, onNewHomework } = {}) {
     retryPendingSubmissions();
   }, [cloud, say, retryPendingSubmissions]);
 
-  // 최초 로드 + 프로필 변경 시 재로딩
   useEffect(() => {
     if (!cloud || !studentKey) return;
     fetchCloudData();
   }, [cloud, studentKey, fetchCloudData]);
 
-  // 온라인 복귀 시 실패한 제출 재전송
   useEffect(() => {
     if (!cloud) return undefined;
     const handler = () => {
@@ -372,16 +396,12 @@ export function useAppData({ notify, onNewHomework } = {}) {
     return () => window.removeEventListener('online', handler);
   }, [cloud, fetchCloudData, say]);
 
-  // Realtime: 변경된 행만 상태에 반영 (전체 재조회 없음)
+  // Realtime 구독
   useEffect(() => {
     if (!cloud || !studentKey) return undefined;
 
-    const isMine = (row) =>
-      isTeacher ||
-      (row.student_name === profile.name && row.student_nickname === profile.nickname);
-
     const channel = supabase
-      .channel(`seolwol-realtime-${studentKey}`)
+      .channel(`seolwol-rt-${studentKey}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'homeworks' }, (payload) => {
         if (payload.eventType === 'DELETE') {
           const id = payload.old?.id;
@@ -393,30 +413,24 @@ export function useAppData({ notify, onNewHomework } = {}) {
           return;
         }
         const hw = homeworkFromRow(payload.new);
+        if (!isTeacher && hw.targetStudentId && hw.targetStudentId !== studentKey) return;
         const isNew = !stateRef.current.homeworks.some((h) => h.id === hw.id);
         setState((prev) => ({ ...prev, homeworks: sortHomeworks(upsertById(prev.homeworks, hw)) }));
         if (payload.eventType === 'INSERT' && isNew) newHwRef.current?.(hw);
       })
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'submissions' },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const id = payload.old?.id;
-            setState((prev) => ({
-              ...prev,
-              submissions: prev.submissions.filter((s) => s.id !== id),
-            }));
-            return;
-          }
-          if (!isMine(payload.new)) return;
-          const sub = submissionFromRow(payload.new);
-          setState((prev) => ({
-            ...prev,
-            submissions: sortSubmissions(upsertById(prev.submissions, sub)),
-          }));
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'submissions' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const id = payload.old?.id;
+          setState((prev) => ({ ...prev, submissions: prev.submissions.filter((s) => s.id !== id) }));
+          return;
         }
-      )
+        const sub = submissionFromRow(payload.new);
+        if (!isTeacher && sub.studentId && sub.studentId !== studentKey) return;
+        setState((prev) => ({
+          ...prev,
+          submissions: sortSubmissions(upsertById(prev.submissions, sub)),
+        }));
+      })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'homework_progress' },
@@ -431,14 +445,54 @@ export function useAppData({ notify, onNewHomework } = {}) {
           setState((prev) => ({ ...prev, progress: upsertById(prev.progress, p) }));
         }
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'problem_logs' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const id = payload.old?.id;
+          setState((prev) => ({ ...prev, problems: prev.problems.filter((p) => p.id !== id) }));
+          return;
+        }
+        const p = problemFromRow(payload.new);
+        if (!isTeacher && p.studentId !== studentKey) return;
+        setState((prev) => ({ ...prev, problems: sortProblems(upsertById(prev.problems, p)) }));
+      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'custom_checklists' },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const subjId = payload.old?.subject_id;
+            setState((prev) => {
+              const next = { ...prev.customChecklists };
+              delete next[subjId];
+              return { ...prev, customChecklists: next };
+            });
+            return;
+          }
+          const { subject_id: subjId, groups } = payload.new || {};
+          if (subjId && Array.isArray(groups)) {
+            setState((prev) => ({
+              ...prev,
+              customChecklists: { ...prev.customChecklists, [subjId]: groups },
+            }));
+          }
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, (payload) => {
+        if (payload.new?.id === 'next_lesson' && payload.new.value) {
+          setState((prev) => ({
+            ...prev,
+            nextLesson: { ...EMPTY_NEXT_LESSON, ...payload.new.value },
+          }));
+        }
+      })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [cloud, studentKey, isTeacher, profile.name, profile.nickname]);
+  }, [cloud, studentKey, isTeacher]);
 
-  // 체크리스트·메모를 서버에 저장 (입력이 멈춘 뒤 0.8초 후)
+  // 체크리스트·메모 자동 동기화 (0.8초 디바운스)
   const myStateJson = JSON.stringify({ checklists: myState.checklists, memos: myState.memos });
   useEffect(() => {
     if (!cloud || !studentKey || loadedStateKey !== studentKey) return undefined;
@@ -446,14 +500,14 @@ export function useAppData({ notify, onNewHomework } = {}) {
     if (myStateJson === lastSyncedStudentStateRef.current) return undefined;
 
     const timer = setTimeout(async () => {
-      const current = stateRef.current;
-      const s = current.studentStates[studentKey];
-      if (!s) return;
+      const prof = profileRef.current;
+      const s = stateRef.current.studentStates[studentKey];
+      if (!s || !prof) return;
       const { error } = await supabase
         .from('student_states')
-        .upsert(studentStateToRow(studentKey, current.profile, s));
+        .upsert(studentStateToRow(studentKey, prof, s));
       if (error) {
-        console.error('체크리스트 저장 오류:', error);
+        if (!isMissingSchemaError(error)) console.error('체크리스트 저장 오류:', error);
         return;
       }
       lastSyncedStudentStateRef.current = JSON.stringify({
@@ -466,52 +520,40 @@ export function useAppData({ notify, onNewHomework } = {}) {
 
   /* --------------------------------- 학생 액션 --------------------------------- */
 
-  const updateMyState = useCallback(
-    (updater) => {
-      setState((prev) => {
-        const key = getStudentKey(prev.profile);
-        if (!key) return prev;
-        const current = prev.studentStates[key] || EMPTY_STUDENT_STATE;
-        const next = updater(current);
-        return {
-          ...prev,
-          studentStates: {
-            ...prev.studentStates,
-            [key]: {
-              ...next,
-              checklists: pruneChecklists(
-                next.checklists,
-                getTodayISO(),
-                CHECKLIST_RETENTION_DAYS
-              ),
-              updatedAt: new Date().toISOString(),
-            },
+  const updateMyState = useCallback((updater) => {
+    setState((prev) => {
+      const key = getStudentKey(profileRef.current);
+      if (!key) return prev;
+      const current = prev.studentStates[key] || EMPTY_STUDENT_STATE;
+      const next = updater(current);
+      return {
+        ...prev,
+        studentStates: {
+          ...prev.studentStates,
+          [key]: {
+            ...next,
+            checklists: pruneChecklists(next.checklists, getTodayISO(), CHECKLIST_RETENTION_DAYS),
+            updatedAt: new Date().toISOString(),
           },
-        };
-      });
-    },
-    []
-  );
-
-  const saveProfile = useCallback((name, nickname) => {
-    setState((prev) => ({ ...prev, profile: { school: SCHOOL_NAME, name, nickname } }));
+        },
+      };
+    });
   }, []);
 
-  /** 숙제 완료 토글. 변경 후 완료 여부를 반환 */
   const toggleHomeworkDone = useCallback(
     async (hwId) => {
-      const current = stateRef.current;
-      const key = getStudentKey(current.profile);
+      const prof = profileRef.current;
+      const key = getStudentKey(prof);
       if (!key) return false;
       const id = progressId(key, hwId);
-      const existing = current.progress.find((p) => p.id === id);
+      const existing = stateRef.current.progress.find((p) => p.id === id);
       const nextDone = !existing?.done;
       const record = {
         id,
         homeworkId: hwId,
         studentKey: key,
-        studentName: current.profile.name,
-        studentNickname: current.profile.nickname,
+        studentName: prof.name,
+        studentNickname: prof.nickname,
         done: nextDone,
         updatedAt: new Date().toISOString(),
       };
@@ -520,10 +562,7 @@ export function useAppData({ notify, onNewHomework } = {}) {
       if (cloud) {
         let { error } = await supabase.from('homework_progress').upsert(progressToRow(record));
         if (error && isMissingSchemaError(error)) {
-          ({ error } = await supabase
-            .from('homeworks')
-            .update({ done: nextDone })
-            .eq('id', hwId));
+          ({ error } = await supabase.from('homeworks').update({ done: nextDone }).eq('id', hwId));
         }
         if (error) {
           console.error('숙제 상태 업데이트 오류:', error);
@@ -542,12 +581,11 @@ export function useAppData({ notify, onNewHomework } = {}) {
     [cloud, say]
   );
 
-  /** 오늘 체크리스트 항목 토글. 변경 후 체크 여부를 반환 */
   const toggleChecklistItem = useCallback(
     (itemKey) => {
       const day = getTodayISO();
-      const current = stateRef.current;
-      const s = current.studentStates[getStudentKey(current.profile)] || EMPTY_STUDENT_STATE;
+      const key = getStudentKey(profileRef.current);
+      const s = stateRef.current.studentStates[key] || EMPTY_STUDENT_STATE;
       const nextChecked = !getChecklistForDate(s.checklists, day)[itemKey];
       updateMyState((prev) => {
         const dayMap = { ...getChecklistForDate(prev.checklists, day) };
@@ -579,34 +617,36 @@ export function useAppData({ notify, onNewHomework } = {}) {
     [updateMyState]
   );
 
-  /**
-   * 체크리스트 제출. 서버 전송에 실패해도 로컬에 '전송 실패'로 남겨 재전송할 수 있게 한다.
-   * @returns {{submission: object, ok: boolean}}
-   */
   const submitChecklist = useCallback(
-    async (subject, subjectHomeworks) => {
-      const current = stateRef.current;
-      const key = getStudentKey(current.profile);
-      const s = current.studentStates[key] || EMPTY_STUDENT_STATE;
+    async (subject, subjectHomeworks, { photos = [], clearMemo = true } = {}) => {
+      const prof = profileRef.current;
+      const key = getStudentKey(prof);
+      const s = stateRef.current.studentStates[key] || EMPTY_STUDENT_STATE;
       const day = getTodayISO();
       const dayChecklist = getChecklistForDate(s.checklists, day);
       const doneIds = new Set(
-        current.progress.filter((p) => p.studentKey === key && p.done).map((p) => p.homeworkId)
+        stateRef.current.progress
+          .filter((p) => p.studentKey === key && p.done)
+          .map((p) => p.homeworkId)
       );
+      const groups =
+        stateRef.current.customChecklists[subject.id] || CHECKLIST_TEMPLATES[subject.id] || [];
 
       const submission = {
         id: createId('sub'),
         submittedAt: new Date().toISOString(),
         date: day,
-        studentName: current.profile.name,
-        studentNickname: current.profile.nickname,
+        studentId: key,
+        studentName: prof.name,
+        studentNickname: prof.nickname,
         subjectId: subject.id,
         subjectName: subject.name,
         homeworkDoneCount: subjectHomeworks.filter((h) => doneIds.has(h.id)).length,
         homeworkTotalCount: subjectHomeworks.length,
         homeworks: subjectHomeworks.map((h) => ({ title: h.title, done: doneIds.has(h.id) })),
-        checklistSummary: buildChecklistSummary(CHECKLIST_TEMPLATES[subject.id] || [], dayChecklist),
+        checklistSummary: buildChecklistSummary(groups, dayChecklist),
         memo: s.memos[subject.id] || '',
+        photos,
         teacherReply: '',
         teacherRepliedAt: null,
         readAt: null,
@@ -614,6 +654,10 @@ export function useAppData({ notify, onNewHomework } = {}) {
       };
 
       setState((prev) => ({ ...prev, submissions: [submission, ...prev.submissions] }));
+
+      if (clearMemo && s.memos[subject.id]) {
+        updateMyState((prev) => ({ ...prev, memos: { ...prev.memos, [subject.id]: '' } }));
+      }
 
       if (!cloud) return { submission, ok: true };
 
@@ -625,7 +669,7 @@ export function useAppData({ notify, onNewHomework } = {}) {
       }));
       return { submission: finalSub, ok };
     },
-    [cloud, pushSubmission]
+    [cloud, pushSubmission, updateMyState]
   );
 
   const retrySubmission = useCallback(
@@ -644,14 +688,92 @@ export function useAppData({ notify, onNewHomework } = {}) {
     [pushSubmission]
   );
 
+  /* -------------------------- 별표·세모 오답 트래커 -------------------------- */
+
+  const addProblem = useCallback(
+    async ({ subjectId, book, location, mark, note }) => {
+      const prof = profileRef.current;
+      const key = getStudentKey(prof);
+      if (!key) return false;
+      const item = {
+        id: createId('prob'),
+        studentId: key,
+        studentName: prof.name,
+        studentNickname: prof.nickname,
+        subjectId,
+        book: book.trim(),
+        location: location.trim(),
+        mark: mark === 'triangle' ? 'triangle' : 'star',
+        note: note.trim(),
+        resolved: false,
+        createdAt: new Date().toISOString(),
+        resolvedAt: null,
+      };
+      if (cloud) {
+        const { error } = await supabase.from('problem_logs').insert(problemToRow(item));
+        if (error) {
+          console.error('문제 기록 저장 오류:', error);
+          say('문제 기록을 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, problems: sortProblems([item, ...prev.problems]) }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const toggleProblemResolved = useCallback(
+    async (problemId) => {
+      const target = stateRef.current.problems.find((p) => p.id === problemId);
+      if (!target) return false;
+      const resolved = !target.resolved;
+      const resolvedAt = resolved ? new Date().toISOString() : null;
+      const updated = { ...target, resolved, resolvedAt };
+      setState((prev) => ({ ...prev, problems: sortProblems(upsertById(prev.problems, updated)) }));
+      if (cloud) {
+        const { error } = await supabase
+          .from('problem_logs')
+          .update({ resolved, resolved_at: resolvedAt })
+          .eq('id', problemId);
+        if (error) {
+          console.error('문제 상태 변경 오류:', error);
+          say('상태를 저장하지 못했습니다.');
+          setState((prev) => ({ ...prev, problems: sortProblems(upsertById(prev.problems, target)) }));
+          return false;
+        }
+      }
+      return resolved;
+    },
+    [cloud, say]
+  );
+
+  const deleteProblem = useCallback(
+    async (problemId) => {
+      if (cloud) {
+        const { error } = await supabase.from('problem_logs').delete().eq('id', problemId);
+        if (error) {
+          console.error('문제 삭제 오류:', error);
+          say('문제 기록을 삭제하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, problems: prev.problems.filter((p) => p.id !== problemId) }));
+      return true;
+    },
+    [cloud, say]
+  );
+
   /* --------------------------------- 교사 액션 --------------------------------- */
 
-  /** 숙제 여러 건 전송(같은 ID면 덮어쓰기) */
   const sendHomeworks = useCallback(
     async (list) => {
       const withMeta = list.map((h) => ({ ...h, createdAt: h.createdAt || new Date().toISOString() }));
       if (cloud) {
-        const { error } = await supabase.from('homeworks').upsert(withMeta.map(homeworkToRow));
+        let { error } = await supabase.from('homeworks').upsert(withMeta.map(homeworkToRow));
+        if (error && isMissingSchemaError(error)) {
+          ({ error } = await supabase.from('homeworks').upsert(withMeta.map(homeworkToRowLegacy)));
+        }
         if (error) {
           console.error('숙제 전송 오류:', error);
           say('숙제 저장 중 오류가 발생했습니다.');
@@ -673,7 +795,7 @@ export function useAppData({ notify, onNewHomework } = {}) {
   const updateHomework = useCallback(
     async (hw) => {
       if (cloud) {
-        const { error } = await supabase
+        let { error } = await supabase
           .from('homeworks')
           .update({
             subject: hw.subject,
@@ -681,8 +803,21 @@ export function useAppData({ notify, onNewHomework } = {}) {
             category: hw.category,
             title: hw.title,
             description: hw.description,
+            target_student_id: hw.targetStudentId || null,
           })
           .eq('id', hw.id);
+        if (error && isMissingSchemaError(error)) {
+          ({ error } = await supabase
+            .from('homeworks')
+            .update({
+              subject: hw.subject,
+              date: hw.date,
+              category: hw.category,
+              title: hw.title,
+              description: hw.description,
+            })
+            .eq('id', hw.id));
+        }
         if (error) {
           console.error('숙제 수정 오류:', error);
           say('숙제 수정 중 오류가 발생했습니다.');
@@ -729,10 +864,7 @@ export function useAppData({ notify, onNewHomework } = {}) {
           return false;
         }
       }
-      setState((prev) => ({
-        ...prev,
-        submissions: prev.submissions.filter((s) => s.id !== subId),
-      }));
+      setState((prev) => ({ ...prev, submissions: prev.submissions.filter((s) => s.id !== subId) }));
       return true;
     },
     [cloud, say]
@@ -786,6 +918,77 @@ export function useAppData({ notify, onNewHomework } = {}) {
     [patchSubmission]
   );
 
+  const saveCustomChecklist = useCallback(
+    async (subjectId, groups) => {
+      if (cloud) {
+        const { error } = await supabase.from('custom_checklists').upsert({
+          subject_id: subjectId,
+          groups,
+          updated_at: new Date().toISOString(),
+        });
+        if (error) {
+          console.error('체크리스트 저장 오류:', error);
+          say('체크리스트를 서버에 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({
+        ...prev,
+        customChecklists: { ...prev.customChecklists, [subjectId]: groups },
+      }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const resetCustomChecklist = useCallback(
+    async (subjectId) => {
+      if (cloud) {
+        const { error } = await supabase
+          .from('custom_checklists')
+          .delete()
+          .eq('subject_id', subjectId);
+        if (error) {
+          console.error('체크리스트 복원 오류:', error);
+          say('기본 체크리스트로 복원하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => {
+        const next = { ...prev.customChecklists };
+        delete next[subjectId];
+        return { ...prev, customChecklists: next };
+      });
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const saveNextLesson = useCallback(
+    async (lesson) => {
+      const value = {
+        date: lesson.date || '',
+        time: lesson.time || '',
+        note: (lesson.note || '').trim(),
+      };
+      if (cloud) {
+        const { error } = await supabase.from('app_settings').upsert({
+          id: 'next_lesson',
+          value,
+          updated_at: new Date().toISOString(),
+        });
+        if (error) {
+          console.error('수업 일정 저장 오류:', error);
+          say('수업 일정을 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, nextLesson: value }));
+      return true;
+    },
+    [cloud, say]
+  );
+
   return {
     state,
     cloud,
@@ -793,23 +996,31 @@ export function useAppData({ notify, onNewHomework } = {}) {
     today,
     studentKey,
     isTeacher,
+    checklistTemplates,
+    visibleHomeworks,
     myState,
     todayChecklist,
     myDoneIds,
     mySubmissions,
+    myProblems,
     refresh: fetchCloudData,
-    saveProfile,
     toggleHomeworkDone,
     toggleChecklistItem,
     resetChecklistGroup,
     setMemo,
     submitChecklist,
     retrySubmission,
+    addProblem,
+    toggleProblemResolved,
+    deleteProblem,
     sendHomeworks,
     updateHomework,
     deleteHomework,
     deleteSubmission,
     markSubmissionRead,
     replyToSubmission,
+    saveCustomChecklist,
+    resetCustomChecklist,
+    saveNextLesson,
   };
 }

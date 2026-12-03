@@ -1,28 +1,28 @@
 import { useState } from 'react';
-import { CHECKLIST_TEMPLATES, SUBJECTS } from '../../data/checklists';
+import { SUBJECTS } from '../../data/checklists';
 import { getTodayISO } from '../../lib/date';
 
-const firstCategory = (subjectId) => (CHECKLIST_TEMPLATES[subjectId] || [])[0]?.title || '';
-
-/**
- * 숙제 전송/수정 폼. 수정 모드일 때는 부모에서 key를 바꿔 초기값을 다시 채운다.
- */
 export default function HomeworkSendForm({
   editingHw,
+  checklistTemplates,
+  students,
   cloud,
   onSubmit,
   onCancelEdit,
   onSendDefaultSet,
   onCopyShareLink,
 }) {
+  const firstCategory = (subjectId) => (checklistTemplates[subjectId] || [])[0]?.title || '';
+
   const [subject, setSubject] = useState(editingHw?.subject || 'math');
   const [date, setDate] = useState(editingHw?.date || getTodayISO());
   const [category, setCategory] = useState(editingHw?.category ?? firstCategory('math'));
+  const [targetStudentId, setTargetStudentId] = useState(editingHw?.targetStudentId || '');
   const [title, setTitle] = useState(editingHw?.title || '');
   const [description, setDescription] = useState(editingHw?.description || '');
   const [busy, setBusy] = useState(false);
 
-  const categories = CHECKLIST_TEMPLATES[subject] || [];
+  const categories = checklistTemplates[subject] || [];
   const categoryOptions =
     category && !categories.some((g) => g.title === category)
       ? [{ id: '__current', title: category }, ...categories]
@@ -36,6 +36,7 @@ export default function HomeworkSendForm({
       subject,
       date: date || getTodayISO(),
       category,
+      targetStudentId,
       title: title.trim(),
       description: description.trim(),
     });
@@ -76,6 +77,24 @@ export default function HomeworkSendForm({
             ))}
           </div>
         </fieldset>
+
+        <div className="form-group">
+          <label htmlFor="hw-target">대상 학생</label>
+          <select
+            id="hw-target"
+            className="input-control"
+            value={targetStudentId}
+            onChange={(e) => setTargetStudentId(e.target.value)}
+          >
+            <option value="">전체 학생 공통</option>
+            {students.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.name} ({st.nickname})
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="form-row">
           <div className="form-group">
             <label htmlFor="hw-date">숙제 날짜</label>
@@ -135,11 +154,11 @@ export default function HomeworkSendForm({
       {!editingHw && (
         <div className="quick-box">
           <strong>⚡ 빠른 전송</strong>
-          <p>수학 3단계 기본 숙제(개념복습 · 첫 문제풀이 · 수업 문제 복습)를 위 날짜로 한 번에 보냅니다.</p>
+          <p>수학 3단계 기본 숙제(개념복습 · 첫 문제풀이 · 수업 문제 복습)를 위 날짜/대상으로 한 번에 보냅니다.</p>
           <button
             type="button"
             className="btn btn-secondary btn-full"
-            onClick={() => onSendDefaultSet(date || getTodayISO())}
+            onClick={() => onSendDefaultSet(date || getTodayISO(), targetStudentId)}
           >
             📦 수학 기본 3단계 숙제 보내기
           </button>

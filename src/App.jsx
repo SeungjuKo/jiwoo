@@ -1,20 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SUBJECTS } from './data/checklists';
 import { checkIsTeacher } from './constants';
+import {
+  getCurrentSessionProfile,
+  signOutAccount,
+  updateCurrentProfile,
+} from './lib/auth';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { useAppData } from './hooks/useAppData';
 import { useFeedback } from './hooks/useFeedback';
 import { useHashRoute } from './hooks/useHashRoute';
 import { getActiveHomeworks } from './lib/homework';
 import { buildShareUrl } from './lib/share';
 import AppHeader from './components/AppHeader';
+import AuthScreen from './components/AuthScreen';
 import FeedbackLayer from './components/FeedbackLayer';
-import Onboarding from './components/Onboarding';
+import PhotoLightbox from './components/PhotoLightbox';
+import ProfileModal from './components/ProfileModal';
+import ProblemTracker from './components/student/ProblemTracker';
 import StudentDashboard from './components/student/StudentDashboard';
 import SubjectDetail from './components/student/SubjectDetail';
+import SubmissionHistory from './components/student/SubmissionHistory';
 import SubmitComplete from './components/student/SubmitComplete';
+import WeeklyReport from './components/student/WeeklyReport';
 import TeacherPanel from './components/teacher/TeacherPanel';
 
-const TEACHER_TABS = ['submissions', 'students', 'send'];
+const TEACHER_TABS = ['submissions', 'problems', 'students', 'send', 'settings'];
+const STUDENT_SECTIONS = ['subject', 'history', 'problems', 'report'];
 const notificationsSupported = typeof window !== 'undefined' && 'Notification' in window;
 
 async function copyText(text) {
@@ -22,8 +34,7 @@ async function copyText(text) {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    // 클립보드 권한이 없는 환경(일부 인앱 브라우저 등)에서는 직접 복사할 수 있게 보여준다.
-    window.prompt('아래 링크를 길게 눌러 복사하세요.', text);
+    window.prompt('아래 내용을 길게 눌러 복사하세요.', text);
     return false;
   }
 }
@@ -48,9 +59,45 @@ export default function App() {
   const { triggerPraise, showToast } = feedback;
   const { segments, navigate } = useHashRoute();
   const online = useOnlineStatus();
+
+  const [profile, setProfile] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [submittedResult, setSubmittedResult] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
   const [notificationPermission, setNotificationPermission] = useState(() =>
     notificationsSupported ? Notification.permission : 'unsupported'
   );
+
+  // 초기 세션 복원 + Auth 상태 구독
+  useEffect(() => {
+    let active = true;
+    getCurrentSessionProfile()
+      .then((prof) => {
+        if (active) setProfile(prof);
+      })
+      .catch((err) => console.error('세션 복원 오류:', err))
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    if (!isSupabaseConfigured || !supabase) return () => { active = false; };
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setProfile(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const isTeacherRef = useRef(false);
   const handleNewHomework = useCallback(
@@ -70,22 +117,27 @@ export default function App() {
     [showToast]
   );
 
-  const data = useAppData({ notify: showToast, onNewHomework: handleNewHomework });
-  const { state, isTeacher, today, myDoneIds, todayChecklist, myState, mySubmissions } = data;
+  const data = useAppData({ profile, notify: showToast, onNewHomework: handleNewHomework });
+  const {
+    state,
+    isTeacher,
+    today,
+    checklistTemplates,
+    visibleHomeworks,
+    myDoneIds,
+    todayChecklist,
+    myState,
+    mySubmissions,
+    myProblems,
+  } = data;
   isTeacherRef.current = isTeacher;
-
-  const [editingProfile, setEditingProfile] = useState(
-    () => !(state.profile.name && state.profile.nickname)
-  );
-  const [submittedResult, setSubmittedResult] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
 
   /* -------------------------------- 라우팅 -------------------------------- */
   const [section, param, extra] = segments;
   const isTeacherView = section === 'teacher';
 
   useEffect(() => {
-    if (editingProfile) return;
+    if (!profile) return;
     if (isTeacherView && !isTeacher) {
       navigate('/', { replace: true });
     } else if (isTeacherView && !TEACHER_TABS.includes(param)) {
@@ -94,25 +146,49 @@ export default function App() {
       navigate('/', { replace: true });
     } else if (section === 'subject' && extra === 'complete' && !submittedResult) {
       navigate(`/subject/${param}`, { replace: true });
-    } else if (section && !['subject', 'teacher'].includes(section)) {
+    } else if (section && section !== 'teacher' && !STUDENT_SECTIONS.includes(section)) {
       navigate('/', { replace: true });
     }
-  }, [editingProfile, isTeacherView, isTeacher, section, param, extra, submittedResult, navigate]);
+  }, [profile, isTeacherView, isTeacher, section, param, extra, submittedResult, navigate]);
 
-  // 교사는 처음 접속 시 교사용 화면으로 이동
-  const initialRedirectDone = useRef(false);
+  const initialRedirectUser = useRef(null);
   useEffect(() => {
-    if (initialRedirectDone.current || editingProfile) return;
-    initialRedirectDone.current = true;
-    if (isTeacher && !section) navigate('/teacher/submissions', { replace: true });
-  }, [isTeacher, section, editingProfile, navigate]);
+    if (!profile || initialRedirectUser.current === profile.id) return;
+    initialRedirectUser.current = profile.id;
+    if (checkIsTeacher(profile) && !section) {
+      navigate('/teacher/submissions', { replace: true });
+    }
+  }, [profile, section, navigate]);
 
   /* -------------------------------- 핸들러 -------------------------------- */
-  const handleProfileSubmit = (name, nickname) => {
-    data.saveProfile(name, nickname);
-    setEditingProfile(false);
+  const handleAuthenticated = (nextProfile, isSignup) => {
+    setProfile(nextProfile);
     setSubmittedResult(null);
-    navigate(checkIsTeacher({ name, nickname }) ? '/teacher/submissions' : '/', { replace: true });
+    showToast(
+      isSignup
+        ? `${nextProfile.nickname}님, 환영합니다!`
+        : `${nextProfile.nickname}님, 다시 오셨군요!`
+    );
+    navigate(checkIsTeacher(nextProfile) ? '/teacher/submissions' : '/', { replace: true });
+  };
+
+  const handleSaveProfile = async (values) => {
+    const updated = await updateCurrentProfile(profile, values);
+    setProfile(updated);
+    showToast('이름과 별명이 수정되었습니다.');
+  };
+
+  const handleSignOut = async () => {
+    const ok = await feedback.confirm({
+      title: '로그아웃할까요?',
+      message: '다음에 같은 아이디와 비밀번호로 로그인하면 기록을 그대로 이어갈 수 있습니다.',
+      confirmText: '로그아웃',
+    });
+    if (!ok) return;
+    await signOutAccount();
+    setProfile(null);
+    setSubmittedResult(null);
+    navigate('/', { replace: true });
   };
 
   const handleToggleHomework = async (hwId) => {
@@ -136,12 +212,13 @@ export default function App() {
     showToast(`'${group.title}' 체크리스트가 초기화되었습니다.`);
   };
 
-  const handleSubmit = async (subject, subjectHomeworks) => {
+  const handleSubmit = async (subject, subjectHomeworks, options) => {
     if (submitting) return;
     setSubmitting(true);
     const { submission, ok } = await data.submitChecklist(
       subject,
-      getActiveHomeworks(subjectHomeworks, today, myDoneIds)
+      getActiveHomeworks(subjectHomeworks, today, myDoneIds),
+      options
     );
     setSubmitting(false);
     if (ok) triggerPraise();
@@ -151,7 +228,11 @@ export default function App() {
 
   const handleRetry = async (subId) => {
     const ok = await data.retrySubmission(subId);
-    showToast(ok ? '제출 내용이 선생님께 전송되었습니다!' : '아직 전송하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+    showToast(
+      ok
+        ? '제출 내용이 선생님께 전송되었습니다!'
+        : '아직 전송하지 못했습니다. 인터넷 연결을 확인해 주세요.'
+    );
     if (ok && submittedResult?.id === subId) {
       setSubmittedResult((prev) => ({ ...prev, syncStatus: 'synced' }));
       triggerPraise();
@@ -160,7 +241,7 @@ export default function App() {
 
   const handleCopySubmissionLink = async (submission) => {
     // eslint-disable-next-line no-unused-vars
-    const { syncStatus, ...payload } = submission;
+    const { syncStatus, photos, ...payload } = submission;
     if (await copyText(buildShareUrl('sub', payload))) {
       showToast('선생님께 보낼 제출 결과 링크가 복사되었습니다!');
     }
@@ -174,6 +255,12 @@ export default function App() {
     }
   };
 
+  const handleCopyReportText = async (text) => {
+    if (await copyText(text)) {
+      showToast('주간 학습 리포트 요약이 복사되었습니다!');
+    }
+  };
+
   const handleEnableNotifications = async () => {
     if (!notificationsSupported) return;
     const result = await Notification.requestPermission();
@@ -181,14 +268,35 @@ export default function App() {
     showToast(result === 'granted' ? '새 숙제 알림이 켜졌어요!' : '알림 권한이 허용되지 않았어요.');
   };
 
+  const handleDeleteProblem = async (p) => {
+    const ok = await feedback.confirm({
+      title: '문제 기록을 삭제할까요?',
+      message: `'${p.location}' 기록이 삭제됩니다.`,
+      confirmText: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
+    if (await data.deleteProblem(p.id)) showToast('문제 기록이 삭제되었습니다.');
+  };
+
   /* -------------------------------- 렌더링 -------------------------------- */
   const activeSubject = section === 'subject' ? SUBJECTS.find((s) => s.id === param) : null;
   const subjectHomeworks = useMemo(
-    () => (activeSubject ? state.homeworks.filter((h) => h.subject === activeSubject.id) : []),
-    [activeSubject, state.homeworks]
+    () => (activeSubject ? visibleHomeworks.filter((h) => h.subject === activeSubject.id) : []),
+    [activeSubject, visibleHomeworks]
   );
 
-  if (editingProfile) {
+  if (authLoading) {
+    return (
+      <section className="onboarding-wrap">
+        <div className="onboarding-card" style={{ textAlign: 'center' }}>
+          <p style={{ marginBottom: 0 }}>로그인 정보를 확인하는 중...</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (!profile) {
     return (
       <>
         <FeedbackLayer
@@ -198,27 +306,66 @@ export default function App() {
           confirmState={feedback.confirmState}
           onResolveConfirm={feedback.resolveConfirm}
         />
-        <Onboarding
-          initialName={state.profile.name}
-          initialNickname={state.profile.nickname}
-          canCancel={!!(state.profile.name && state.profile.nickname)}
-          onSubmit={handleProfileSubmit}
-          onCancel={() => setEditingProfile(false)}
-        />
+        <AuthScreen cloud={data.cloud} onAuthenticated={handleAuthenticated} />
       </>
     );
   }
+
+  const unresolvedProblemsCount = myProblems.filter((p) => !p.resolved).length;
 
   let content = null;
   if (isTeacherView && isTeacher) {
     content = (
       <TeacherPanel
+        profile={profile}
         tab={TEACHER_TABS.includes(param) ? param : 'submissions'}
         showComplete={extra === 'complete'}
         data={data}
         feedback={feedback}
         navigate={navigate}
         onCopyShareLink={handleCopyHomeworkLink}
+        onCopyText={handleCopyReportText}
+        onOpenPhoto={setLightboxPhoto}
+      />
+    );
+  } else if (section === 'history') {
+    content = (
+      <SubmissionHistory
+        submissions={mySubmissions}
+        onBack={() => navigate('/')}
+        onOpenPhoto={setLightboxPhoto}
+      />
+    );
+  } else if (section === 'problems') {
+    content = (
+      <ProblemTracker
+        problems={myProblems}
+        isTeacherView={false}
+        onAdd={async (values) => {
+          const ok = await data.addProblem(values);
+          if (ok) showToast('문제 기록이 추가되었습니다.');
+          return ok;
+        }}
+        onToggleResolved={async (id) => {
+          const resolved = await data.toggleProblemResolved(id);
+          if (resolved) triggerPraise();
+        }}
+        onDelete={handleDeleteProblem}
+        onBack={() => navigate('/')}
+      />
+    );
+  } else if (section === 'report') {
+    content = (
+      <WeeklyReport
+        studentName={profile.name}
+        studentNickname={profile.nickname}
+        today={today}
+        homeworks={visibleHomeworks}
+        doneIds={myDoneIds}
+        submissions={mySubmissions}
+        problems={myProblems}
+        onBack={() => navigate('/')}
+        onCopySummary={handleCopyReportText}
       />
     );
   } else if (activeSubject && extra === 'complete' && submittedResult) {
@@ -240,9 +387,11 @@ export default function App() {
     content = (
       <SubjectDetail
         subject={activeSubject}
+        studentId={profile.id}
         today={today}
         homeworks={subjectHomeworks}
         doneIds={myDoneIds}
+        checklistGroups={checklistTemplates[activeSubject.id] || []}
         todayChecklist={todayChecklist}
         memo={myState.memos[activeSubject.id] || ''}
         submissions={mySubmissions.filter((s) => s.subjectId === activeSubject.id)}
@@ -253,33 +402,42 @@ export default function App() {
         onToggleChecklist={handleToggleChecklist}
         onResetGroup={handleResetGroup}
         onMemoChange={(value) => data.setMemo(activeSubject.id, value)}
-        onSubmit={() => handleSubmit(activeSubject, subjectHomeworks)}
+        onSubmit={(opts) => handleSubmit(activeSubject, subjectHomeworks, opts)}
         onRetry={handleRetry}
         onCopyShareLink={handleCopySubmissionLink}
+        onOpenPhoto={setLightboxPhoto}
+        onNotify={showToast}
       />
     );
   } else {
     content = (
       <StudentDashboard
-        profile={state.profile}
+        profile={profile}
         today={today}
-        homeworks={state.homeworks}
+        homeworks={visibleHomeworks}
         doneIds={myDoneIds}
+        checklistTemplates={checklistTemplates}
         todayChecklist={todayChecklist}
         submissions={mySubmissions}
+        nextLesson={state.nextLesson}
         notificationPermission={data.cloud ? notificationPermission : 'unsupported'}
         onEnableNotifications={handleEnableNotifications}
         onOpenSubject={(id) => navigate(`/subject/${id}`)}
+        onNavigate={navigate}
       />
     );
   }
 
   return (
     <div>
-      <a href="#main-content" className="skip-link" onClick={(e) => {
-        e.preventDefault();
-        document.getElementById('main-content')?.focus();
-      }}>
+      <a
+        href="#main-content"
+        className="skip-link no-print"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}
+      >
         본문으로 바로가기
       </a>
       <FeedbackLayer
@@ -289,14 +447,25 @@ export default function App() {
         confirmState={feedback.confirmState}
         onResolveConfirm={feedback.resolveConfirm}
       />
+      {editingProfile && (
+        <ProfileModal
+          profile={profile}
+          onSave={handleSaveProfile}
+          onClose={() => setEditingProfile(false)}
+        />
+      )}
+      <PhotoLightbox photo={lightboxPhoto} onClose={() => setLightboxPhoto(null)} />
       <AppHeader
-        profile={state.profile}
+        profile={profile}
         isTeacher={isTeacher}
         isTeacherView={isTeacherView}
+        currentSection={section}
         cloud={data.cloud}
         syncing={data.syncing}
         online={online}
+        unresolvedProblemsCount={unresolvedProblemsCount}
         onEditProfile={() => setEditingProfile(true)}
+        onSignOut={handleSignOut}
         onRefresh={data.refresh}
         onNavigate={navigate}
       />
