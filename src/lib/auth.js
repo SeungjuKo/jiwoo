@@ -1,5 +1,6 @@
 import { LOCAL_AUTH_KEY, TEACHER_NAME, TEACHER_NICKNAME } from '../constants';
 import { createId } from './id';
+import { uploadAvatarPhoto } from './image';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 const EMAIL_DOMAIN = 'seolwol.local';
@@ -66,6 +67,7 @@ function toProfile(user) {
     username: user.username,
     name: user.name,
     nickname: user.nickname,
+    avatarUrl: user.avatar_url || user.avatarUrl || '',
     role: user.role || 'student',
   };
 }
@@ -154,8 +156,8 @@ export async function signInWithId({ username, password }) {
   return toProfile(profile);
 }
 
-/** 간편 회원가입 (이메일 없이 아이디 + 비밀번호 + 이름 + 별명) */
-export async function signUpWithId({ username, password, name, nickname }) {
+/** 간편 회원가입 (이메일 없이 아이디 + 비밀번호 + 이름 + 별명 + 선택 프로필 사진) */
+export async function signUpWithId({ username, password, name, nickname, avatarFile }) {
   const uErr = validateUsername(username);
   if (uErr) throw new Error(uErr);
   const pErr = validatePassword(password);
@@ -172,12 +174,15 @@ export async function signUpWithId({ username, password, name, nickname }) {
       throw new Error('이미 사용 중인 아이디입니다.');
     }
     const isDefaultTeacher = trimmedName === TEACHER_NAME && trimmedNick === TEACHER_NICKNAME;
+    const newId = createId('usr');
+    const avatarUrl = avatarFile ? await uploadAvatarPhoto(avatarFile, newId) : '';
     const newUser = {
-      id: createId('usr'),
+      id: newId,
       username: u,
       passwordHash: await hashLocalPassword(password),
       name: trimmedName,
       nickname: trimmedNick,
+      avatarUrl,
       role: isDefaultTeacher ? 'teacher' : 'student',
     };
     saveLocalAuth({ users: [...store.users, newUser], currentUserId: newUser.id });
@@ -203,45 +208,68 @@ export async function signUpWithId({ username, password, name, nickname }) {
     );
   }
 
+  const avatarUrl = avatarFile ? await uploadAvatarPhoto(avatarFile, data.user.id) : '';
   const profileRow = {
     id: data.user.id,
     username: u,
     name: trimmedName,
     nickname: trimmedNick,
+    avatar_url: avatarUrl,
     role: 'student',
   };
-  const { error: profErr } = await supabase.from('profiles').upsert(profileRow);
+  let { error: profErr } = await supabase.from('profiles').upsert(profileRow);
+  if (profErr && String(profErr.message || '').includes('avatar_url')) {
+    // eslint-disable-next-line no-unused-vars
+    const { avatar_url, ...legacyRow } = profileRow;
+    ({ error: profErr } = await supabase.from('profiles').upsert(legacyRow));
+  }
   if (profErr) {
     console.error('프로필 생성 오류:', profErr);
   }
   return toProfile(profileRow);
 }
 
-/** 이름·별명 수정 (계정 ID는 유지되므로 기록이 끊기지 않음) */
-export async function updateCurrentProfile(profile, { name, nickname }) {
+/** 이름·별명·프로필 사진 수정 (계정 ID는 유지되므로 기록이 끊기지 않음) */
+export async function updateCurrentProfile(profile, { name, nickname, avatarFile, removeAvatar }) {
   const trimmedName = (name || '').trim();
   const trimmedNick = (nickname || '').trim();
   if (!trimmedName || !trimmedNick) throw new Error('이름과 별명을 모두 입력해 주세요.');
 
+  let avatarUrl = removeAvatar ? '' : profile.avatarUrl || '';
+  if (avatarFile) {
+    avatarUrl = await uploadAvatarPhoto(avatarFile, profile.id);
+  }
+
   if (!isSupabaseConfigured || !supabase) {
     const store = loadLocalAuth();
     const users = store.users.map((u) =>
-      u.id === profile.id ? { ...u, name: trimmedName, nickname: trimmedNick } : u
+      u.id === profile.id ? { ...u, name: trimmedName, nickname: trimmedNick, avatarUrl } : u
     );
     saveLocalAuth({ ...store, users });
-    return { ...profile, name: trimmedName, nickname: trimmedNick };
+    return { ...profile, name: trimmedName, nickname: trimmedNick, avatarUrl };
   }
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from('profiles')
     .update({
       name: trimmedName,
       nickname: trimmedNick,
+      avatar_url: avatarUrl,
       updated_at: new Date().toISOString(),
     })
     .eq('id', profile.id);
+  if (error && String(error.message || '').includes('avatar_url')) {
+    ({ error } = await supabase
+      .from('profiles')
+      .update({
+        name: trimmedName,
+        nickname: trimmedNick,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', profile.id));
+  }
   if (error) throw new Error('프로필을 저장하지 못했습니다.');
-  return { ...profile, name: trimmedName, nickname: trimmedNick };
+  return { ...profile, name: trimmedName, nickname: trimmedNick, avatarUrl };
 }
 
 export async function signOutAccount() {

@@ -5,13 +5,13 @@ export default function StudyStats({ streak, summary, daily }) {
   return (
     <div className="section-card stats-card">
       <div className="section-head">
-        <h3>📈 나의 학습 기록</h3>
+        <h3>나의 학습 기록</h3>
         <span className="cl-count">최근 7일</span>
       </div>
       <div className="stats-tiles">
         <div className="stat-tile">
           <span className="stat-label">연속 학습</span>
-          <strong className="stat-value">🔥 {streak}일</strong>
+          <strong className="stat-value">{streak}일</strong>
         </div>
         <div className="stat-tile">
           <span className="stat-label">숙제 완료율</span>

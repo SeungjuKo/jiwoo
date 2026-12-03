@@ -11,10 +11,13 @@ create table if not exists public.profiles (
   username text unique not null,
   name text not null,
   nickname text not null,
+  avatar_url text default '',
   role text not null default 'student' check (role in ('student', 'teacher')),
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+
+alter table public.profiles add column if not exists avatar_url text default '';
 
 create or replace function public.is_teacher()
 returns boolean

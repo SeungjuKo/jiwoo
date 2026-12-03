@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { SUBJECTS } from '../../data/checklists';
-import { computeDDay, formatDateTime, formatKoreanDate } from '../../lib/date';
+import { computeDDay, formatDateTime, formatKoreanDate, formatStudyMinutes } from '../../lib/date';
 import { countGroupChecked } from '../../lib/checklist';
 import { classifyHomeworks } from '../../lib/homework';
 import {
@@ -9,6 +9,7 @@ import {
   computeStreak,
   summarizeDailyStats,
 } from '../../lib/stats';
+import { CalendarIcon } from '../Icons';
 import StudyStats from './StudyStats';
 
 export default function StudentDashboard({
@@ -30,6 +31,7 @@ export default function StudentDashboard({
     [homeworks, today, doneIds]
   );
   const todayDone = todayHws.filter((h) => doneIds.has(h.id)).length;
+  const todayPct = todayHws.length > 0 ? Math.round((todayDone / todayHws.length) * 100) : 0;
 
   const daily = useMemo(
     () => buildDailyStats({ todayIso: today, days: 7, homeworks, doneIds, submissions }),
@@ -40,6 +42,12 @@ export default function StudentDashboard({
     () => computeStreak(collectActiveDates(submissions, homeworks, doneIds), today),
     [submissions, homeworks, doneIds, today]
   );
+  const weeklyStudyMinutes = useMemo(() => {
+    const start = daily[0]?.date || today;
+    return submissions
+      .filter((s) => s.date >= start && s.date <= today)
+      .reduce((acc, s) => acc + (Number(s.studyMinutes) || 0), 0);
+  }, [submissions, daily, today]);
 
   const recentReplies = submissions.filter((s) => s.teacherReply).slice(0, 3);
   const dDay = nextLesson?.date ? computeDDay(nextLesson.date, today) : null;
@@ -51,8 +59,9 @@ export default function StudentDashboard({
           <div className="lesson-banner-left">
             <span className="dday-pill">{dDay.label}</span>
             <div>
-              <strong>
-                다음 수업: {formatKoreanDate(nextLesson.date)}
+              <strong className="lesson-title">
+                <CalendarIcon width={14} height={14} />
+                다음 수업 · {formatKoreanDate(nextLesson.date)}
                 {nextLesson.time ? ` ${nextLesson.time}` : ''}
               </strong>
               {nextLesson.note && <p className="lesson-note">{nextLesson.note}</p>}
@@ -63,34 +72,60 @@ export default function StudentDashboard({
             className="btn btn-secondary btn-sm"
             onClick={() => onNavigate('/problems')}
           >
-            ⭐ 질문할 문제 정리하기
+            질문할 문제 정리
           </button>
         </div>
       )}
 
       <div className="hero-banner">
-        <div>
-          <h2>{profile.nickname}님, 오늘의 과목별 숙제를 확인해 보세요!</h2>
-          <div className="hero-date">오늘 날짜: {formatKoreanDate(today)}</div>
+        <div className="hero-left">
+          <div className="hero-date">{formatKoreanDate(today)}</div>
+          <h2>안녕, {profile.nickname}님</h2>
+          <div className="hero-meta-line">
+            <span>
+              연속 학습 <strong>{streak}일째</strong>
+            </span>
+            {weeklyStudyMinutes > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  이번 주 <strong>{formatStudyMinutes(weeklyStudyMinutes)}</strong>
+                </span>
+              </>
+            )}
+            {overdue.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="overdue-text">밀린 숙제 {overdue.length}개</span>
+              </>
+            )}
+          </div>
           {notificationPermission === 'default' && (
             <button type="button" className="link-btn" onClick={onEnableNotifications}>
-              🔔 새 숙제 알림 켜기
+              새 숙제 알림 켜기
             </button>
           )}
         </div>
+
         <div className="overall-stat">
           <div>
-            <div className="stat-caption">오늘 숙제 완료</div>
+            <div className="stat-caption">오늘의 숙제</div>
             <div className="stat-num">
-              {todayDone} / {todayHws.length}
+              {todayDone} <span className="stat-denom">/ {todayHws.length}</span>
             </div>
           </div>
-          {overdue.length > 0 && (
-            <div className="overdue-pill" title="지난 날짜의 미완료 숙제">
-              밀린 숙제 {overdue.length}개
-            </div>
-          )}
+          <div
+            className="donut-ring"
+            style={{ '--pct': `${todayPct}%` }}
+            aria-label={`오늘 숙제 달성률 ${todayPct}%`}
+          >
+            <span>{todayPct}%</span>
+          </div>
         </div>
+      </div>
+
+      <div className="section-label-row">
+        <span className="section-kicker">과목별 오늘의 학습</span>
       </div>
 
       <div className="subject-grid">
@@ -100,13 +135,13 @@ export default function StudentDashboard({
           const pending = subjToday.filter((h) => !doneIds.has(h.id)).length;
 
           let badgeClass = 'hw-badge';
-          let badgeText = '오늘 숙제 없음';
+          let badgeText = '숙제 없음';
           if (subjToday.length > 0 && pending > 0) {
             badgeClass += ' has-pending';
-            badgeText = `남은 숙제 ${pending}개`;
+            badgeText = `${pending}개 남음`;
           } else if (subjToday.length > 0) {
             badgeClass += ' all-done';
-            badgeText = '오늘 숙제 완료!';
+            badgeText = '완료';
           }
 
           const groups = checklistTemplates[subj.id] || [];
@@ -122,20 +157,18 @@ export default function StudentDashboard({
               onClick={() => onOpenSubject(subj.id)}
             >
               <div className="subject-top">
-                <div className="subject-icon" aria-hidden="true">
-                  {subj.icon}
-                </div>
+                <span className="subject-dot" aria-hidden="true" />
                 <span className={badgeClass}>{badgeText}</span>
               </div>
               <div>
-                <div className="subject-name">{subj.name}</div>
+                <div className="subject-name">{subj.shortName || subj.name}</div>
                 <div className="subject-sub">{subj.desc}</div>
               </div>
               <div className="subject-foot">
                 <span>
-                  체크리스트 {checkedCl} / {totalCl} 완료
+                  체크 {checkedCl}/{totalCl}
                 </span>
-                {subjOverdue > 0 && <span className="overdue-text">밀린 숙제 {subjOverdue}</span>}
+                {subjOverdue > 0 && <span className="overdue-text">밀림 {subjOverdue}</span>}
               </div>
             </button>
           );
@@ -147,14 +180,14 @@ export default function StudentDashboard({
 
         <div className="section-card">
           <div className="section-head">
-            <h3>💬 선생님 답변</h3>
+            <h3>선생님 답변</h3>
             {submissions.length > 0 && (
               <button
                 type="button"
                 className="reset-btn"
                 onClick={() => onNavigate('/history')}
               >
-                전체 기록 보기
+                전체 기록
               </button>
             )}
           </div>

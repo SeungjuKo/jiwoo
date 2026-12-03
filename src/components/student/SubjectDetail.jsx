@@ -4,6 +4,7 @@ import { formatDateTime } from '../../lib/date';
 import { classifyHomeworks } from '../../lib/homework';
 import { uploadQuestionPhoto } from '../../lib/image';
 import { clearTimerSeconds } from '../../lib/timer';
+import { CameraIcon, ChevronLeftIcon } from '../Icons';
 import ChecklistGroup from './ChecklistGroup';
 import HomeworkItem from './HomeworkItem';
 import StudyTimer from './StudyTimer';
@@ -92,11 +93,16 @@ export default function SubjectDetail({
     <section>
       <div className="detail-header">
         <div className="detail-title-wrap">
-          <button type="button" className="btn btn-secondary" onClick={onBack}>
-            ← 과목 선택
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
+            <ChevronLeftIcon width={16} height={16} /> 과목 선택
           </button>
           <h2>
-            <span aria-hidden="true">{subject.icon}</span> {subject.name}
+            <span
+              className="subject-dot-inline"
+              style={{ background: subject.color }}
+              aria-hidden="true"
+            />
+            {subject.name}
           </h2>
         </div>
       </div>
@@ -190,7 +196,8 @@ export default function SubjectDetail({
                 disabled={uploading || photos.length >= MAX_QUESTION_PHOTOS}
                 onClick={() => fileInputRef.current?.click()}
               >
-                {uploading ? '사진 처리 중...' : '📷 풀이·문제 사진 첨부'}
+                <CameraIcon width={15} height={15} />
+                {uploading ? '사진 처리 중...' : '풀이·문제 사진 첨부'}
               </button>
               <label className="check-inline">
                 <input

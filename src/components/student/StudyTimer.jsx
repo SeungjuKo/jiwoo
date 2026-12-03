@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { readTimerSeconds, writeTimerSeconds } from '../../lib/timer';
+import { ClockIcon } from '../Icons';
 
 function formatHMS(totalSeconds) {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -30,7 +31,9 @@ export default function StudyTimer({ studentId, subjectId, today, onChangeSecond
   return (
     <div className="section-card timer-card">
       <div className="section-head" style={{ marginBottom: '10px' }}>
-        <h3>⏱️ 과목 공부 타이머</h3>
+        <h3>
+          <ClockIcon width={16} height={16} /> 공부 타이머
+        </h3>
         <span className={`cl-count ${running ? 'complete' : ''}`}>
           {running ? '측정 중' : '대기'}
         </span>
