@@ -112,7 +112,7 @@ export default function App() {
       showToast(`📬 ${label}`);
       if (notificationsSupported && Notification.permission === 'granted' && document.hidden) {
         try {
-          new Notification('새 숙제가 도착했어요!', { body: label, icon: '/icon.svg' });
+          new Notification('새 숙제가 도착했어요!', { body: label, icon: '/icon-192.png' });
         } catch (e) {
           console.warn('알림 표시 실패:', e);
         }
