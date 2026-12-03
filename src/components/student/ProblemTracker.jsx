@@ -1,14 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { MAX_QUESTION_PHOTOS } from '../../constants';
 import { SUBJECTS } from '../../data/checklists';
 import { formatDateTime } from '../../lib/date';
+import { uploadQuestionPhoto } from '../../lib/image';
 
-/** 별표(★ 질문) · 세모(△ 오답) 문제 트래커 (학생/교사 공용) */
+/** 별표(★ 질문) · 세모(△ 오답) 문제 트래커 (학생/교사 공용, 사진 첨부 지원) */
 export default function ProblemTracker({
+  studentId,
   problems,
   isTeacherView,
   onAdd,
   onToggleResolved,
   onDelete,
+  onOpenPhoto,
+  onNotify,
   onBack,
 }) {
   const [subjectId, setSubjectId] = useState('math');
@@ -16,21 +21,51 @@ export default function ProblemTracker({
   const [location, setLocation] = useState('');
   const [mark, setMark] = useState('star');
   const [note, setNote] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef(null);
 
   const [filterSubject, setFilterSubject] = useState('');
   const [filterMark, setFilterMark] = useState('');
   const [showResolved, setShowResolved] = useState(false);
 
+  const handleFileChange = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = MAX_QUESTION_PHOTOS - photos.length;
+    if (remaining <= 0) {
+      onNotify?.(`사진은 최대 ${MAX_QUESTION_PHOTOS}장까지 첨부할 수 있습니다.`);
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const uploaded = [];
+      for (const file of files.slice(0, remaining)) {
+        if (!file.type.startsWith('image/')) continue;
+        uploaded.push(await uploadQuestionPhoto(file, studentId));
+      }
+      if (uploaded.length > 0) setPhotos((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      onNotify?.(err?.message || '사진을 처리하지 못했습니다.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!location.trim() || busy) return;
+    if (!location.trim() || busy || uploading) return;
     setBusy(true);
-    const ok = await onAdd({ subjectId, book, location, mark, note });
+    const ok = await onAdd({ subjectId, book, location, mark, note, photos });
     setBusy(false);
     if (ok) {
       setLocation('');
       setNote('');
+      setPhotos([]);
     }
   };
 
@@ -66,6 +101,9 @@ export default function ProblemTracker({
           <div className="section-card">
             <div className="section-head">
               <h3>➕ 질문 · 다시 풀 문제 기록</h3>
+              <span className="cl-count">
+                사진 {photos.length}/{MAX_QUESTION_PHOTOS}
+              </span>
             </div>
             <form onSubmit={handleSubmit}>
               <div className="form-row">
@@ -131,7 +169,51 @@ export default function ProblemTracker({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </div>
-              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+
+              <div className="photo-upload-row" style={{ marginBottom: '12px' }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  onChange={handleFileChange}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={uploading || photos.length >= MAX_QUESTION_PHOTOS}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading ? '사진 처리 중...' : '📷 문제·풀이 사진 첨부'}
+                </button>
+              </div>
+
+              {photos.length > 0 && (
+                <div className="photo-strip" style={{ marginBottom: '12px' }}>
+                  {photos.map((photo, idx) => (
+                    <div key={idx} className="photo-thumb-wrap">
+                      <button
+                        type="button"
+                        className="photo-thumb-btn"
+                        onClick={() => onOpenPhoto?.(photo)}
+                      >
+                        <img src={photo.url} alt={photo.name || `첨부 사진 ${idx + 1}`} />
+                      </button>
+                      <button
+                        type="button"
+                        className="photo-remove-btn"
+                        aria-label="사진 삭제"
+                        onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button type="submit" className="btn btn-primary btn-block" disabled={busy || uploading}>
                 {busy ? '기록 중...' : '문제 기록하기'}
               </button>
             </form>
@@ -217,6 +299,20 @@ export default function ProblemTracker({
                         {p.location}
                       </div>
                       {p.note && <div className="hw-desc">{p.note}</div>}
+                      {p.photos?.length > 0 && (
+                        <div className="photo-strip">
+                          {p.photos.map((photo, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="photo-thumb-btn"
+                              onClick={() => onOpenPhoto?.(photo)}
+                            >
+                              <img src={photo.url} alt={photo.name || `문제 사진 ${idx + 1}`} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <button type="button" className="delete-btn" onClick={() => onDelete(p)}>
                       삭제

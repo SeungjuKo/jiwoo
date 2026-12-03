@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SUBJECTS } from './data/checklists';
 import { checkIsTeacher } from './constants';
 import {
@@ -10,6 +10,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { useAppData } from './hooks/useAppData';
 import { useFeedback } from './hooks/useFeedback';
 import { useHashRoute } from './hooks/useHashRoute';
+import { useTheme } from './hooks/useTheme';
 import { getActiveHomeworks } from './lib/homework';
 import { buildShareUrl } from './lib/share';
 import AppHeader from './components/AppHeader';
@@ -17,15 +18,16 @@ import AuthScreen from './components/AuthScreen';
 import FeedbackLayer from './components/FeedbackLayer';
 import PhotoLightbox from './components/PhotoLightbox';
 import ProfileModal from './components/ProfileModal';
-import ProblemTracker from './components/student/ProblemTracker';
 import StudentDashboard from './components/student/StudentDashboard';
 import SubjectDetail from './components/student/SubjectDetail';
-import SubmissionHistory from './components/student/SubmissionHistory';
 import SubmitComplete from './components/student/SubmitComplete';
-import WeeklyReport from './components/student/WeeklyReport';
-import TeacherPanel from './components/teacher/TeacherPanel';
 
-const TEACHER_TABS = ['submissions', 'problems', 'students', 'send', 'settings'];
+const ProblemTracker = lazy(() => import('./components/student/ProblemTracker'));
+const SubmissionHistory = lazy(() => import('./components/student/SubmissionHistory'));
+const WeeklyReport = lazy(() => import('./components/student/WeeklyReport'));
+const TeacherPanel = lazy(() => import('./components/teacher/TeacherPanel'));
+
+const TEACHER_TABS = ['submissions', 'problems', 'lessons', 'students', 'send', 'settings'];
 const STUDENT_SECTIONS = ['subject', 'history', 'problems', 'report'];
 const notificationsSupported = typeof window !== 'undefined' && 'Notification' in window;
 
@@ -58,6 +60,7 @@ export default function App() {
   const feedback = useFeedback();
   const { triggerPraise, showToast } = feedback;
   const { segments, navigate } = useHashRoute();
+  const { isDark, toggleTheme } = useTheme();
   const online = useOnlineStatus();
 
   const [profile, setProfile] = useState(null);
@@ -129,6 +132,8 @@ export default function App() {
     myState,
     mySubmissions,
     myProblems,
+    myLessonLogs,
+    myNextLesson,
   } = data;
   isTeacherRef.current = isTeacher;
 
@@ -339,6 +344,7 @@ export default function App() {
   } else if (section === 'problems') {
     content = (
       <ProblemTracker
+        studentId={profile.id}
         problems={myProblems}
         isTeacherView={false}
         onAdd={async (values) => {
@@ -351,6 +357,8 @@ export default function App() {
           if (resolved) triggerPraise();
         }}
         onDelete={handleDeleteProblem}
+        onOpenPhoto={setLightboxPhoto}
+        onNotify={showToast}
         onBack={() => navigate('/')}
       />
     );
@@ -364,6 +372,7 @@ export default function App() {
         doneIds={myDoneIds}
         submissions={mySubmissions}
         problems={myProblems}
+        lessonLogs={myLessonLogs}
         onBack={() => navigate('/')}
         onCopySummary={handleCopyReportText}
       />
@@ -419,7 +428,7 @@ export default function App() {
         checklistTemplates={checklistTemplates}
         todayChecklist={todayChecklist}
         submissions={mySubmissions}
-        nextLesson={state.nextLesson}
+        nextLesson={myNextLesson}
         notificationPermission={data.cloud ? notificationPermission : 'unsupported'}
         onEnableNotifications={handleEnableNotifications}
         onOpenSubject={(id) => navigate(`/subject/${id}`)}
@@ -451,6 +460,7 @@ export default function App() {
         <ProfileModal
           profile={profile}
           onSave={handleSaveProfile}
+          onPasswordChanged={() => showToast('비밀번호가 변경되었습니다.')}
           onClose={() => setEditingProfile(false)}
         />
       )}
@@ -464,13 +474,23 @@ export default function App() {
         syncing={data.syncing}
         online={online}
         unresolvedProblemsCount={unresolvedProblemsCount}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
         onEditProfile={() => setEditingProfile(true)}
         onSignOut={handleSignOut}
         onRefresh={data.refresh}
         onNavigate={navigate}
       />
       <main id="main-content" className="container" tabIndex={-1}>
-        {content}
+        <Suspense
+          fallback={
+            <div className="section-card">
+              <div className="empty-box">화면을 불러오는 중...</div>
+            </div>
+          }
+        >
+          {content}
+        </Suspense>
       </main>
     </div>
   );

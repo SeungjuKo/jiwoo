@@ -64,3 +64,25 @@ export async function uploadQuestionPhoto(file, studentId) {
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
   return { url: data.publicUrl, name: file.name || 'photo.jpg' };
 }
+
+/**
+ * Supabase Storage(question-photos)에 업로드된 사진들을 함께 삭제한다.
+ * 인라인 Data URL이거나 외부 URL은 무시한다.
+ */
+export async function deleteQuestionPhotos(photos) {
+  if (!isSupabaseConfigured || !supabase || !Array.isArray(photos) || photos.length === 0) return;
+  const marker = `/object/public/${BUCKET}/`;
+  const paths = photos
+    .map((p) => {
+      const url = typeof p === 'string' ? p : p?.url;
+      if (!url || !url.includes(marker)) return null;
+      return decodeURIComponent(url.split(marker)[1].split('?')[0]);
+    })
+    .filter(Boolean);
+
+  if (paths.length === 0) return;
+  const { error } = await supabase.storage.from(BUCKET).remove(paths);
+  if (error) {
+    console.warn('Storage 사진 정리 실패:', error.message);
+  }
+}

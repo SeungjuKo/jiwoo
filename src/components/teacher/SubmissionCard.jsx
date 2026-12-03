@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDateTime, formatKoreanDate } from '../../lib/date';
+import { formatDateTime, formatKoreanDate, formatStudyMinutes } from '../../lib/date';
 
 export default function SubmissionCard({
   sub,
@@ -31,6 +31,9 @@ export default function SubmissionCard({
           </span>
           <span className="hw-date-tag">제출 시각: {formatDateTime(sub.submittedAt)}</span>
           {sub.syncStatus !== 'synced' && <span className="hw-flag overdue">서버 미전송</span>}
+          {sub.studyMinutes > 0 && (
+            <span className="hw-flag upcoming">⏱ {formatStudyMinutes(sub.studyMinutes)}</span>
+          )}
           {sub.photos?.length > 0 && <span className="hw-flag upcoming">📷 사진 {sub.photos.length}</span>}
           {sub.teacherReply && <span className="hw-flag replied">답변 완료</span>}
         </div>

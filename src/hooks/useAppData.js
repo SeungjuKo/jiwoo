@@ -8,6 +8,7 @@ import {
   getStudentKey,
 } from '../constants';
 import { listLocalStudents } from '../lib/auth';
+import { deleteQuestionPhotos } from '../lib/image';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getTodayISO } from '../lib/date';
 import { createId } from '../lib/id';
@@ -22,11 +23,16 @@ import {
   homeworkFromRow,
   homeworkToRow,
   homeworkToRowLegacy,
+  lessonLogFromRow,
+  lessonLogToRow,
+  normalizeNextLessons,
   problemFromRow,
   problemToRow,
+  problemToRowLegacy,
   progressFromRow,
   progressId,
   progressToRow,
+  resolveNextLesson,
   studentStateFromRow,
   studentStateToRow,
   submissionFromRow,
@@ -36,7 +42,7 @@ import {
 import { useToday } from './useToday';
 
 const EMPTY_STUDENT_STATE = { checklists: {}, memos: {}, updatedAt: null };
-const EMPTY_NEXT_LESSON = { date: '', time: '', note: '' };
+const EMPTY_NEXT_LESSONS = normalizeNextLessons(null);
 
 function isMissingSchemaError(err) {
   if (!err) return false;
@@ -70,6 +76,13 @@ function sortProblems(list) {
   });
 }
 
+function sortLessonLogs(list) {
+  return [...list].sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
 function upsertById(list, item) {
   const idx = list.findIndex((x) => x.id === item.id);
   if (idx === -1) return [item, ...list];
@@ -85,8 +98,10 @@ function loadInitialData() {
     submissions: [],
     studentStates: {},
     problems: [],
+    lessonLogs: [],
     customChecklists: {},
-    nextLesson: EMPTY_NEXT_LESSON,
+    homeworkTemplates: [],
+    nextLessons: EMPTY_NEXT_LESSONS,
     students: [],
   };
 
@@ -107,14 +122,13 @@ function loadInitialData() {
             ? parsed.studentStates
             : {},
         problems: Array.isArray(parsed.problems) ? parsed.problems : [],
+        lessonLogs: Array.isArray(parsed.lessonLogs) ? parsed.lessonLogs : [],
         customChecklists:
           parsed.customChecklists && typeof parsed.customChecklists === 'object'
             ? parsed.customChecklists
             : {},
-        nextLesson:
-          parsed.nextLesson && typeof parsed.nextLesson === 'object'
-            ? { ...EMPTY_NEXT_LESSON, ...parsed.nextLesson }
-            : EMPTY_NEXT_LESSON,
+        homeworkTemplates: Array.isArray(parsed.homeworkTemplates) ? parsed.homeworkTemplates : [],
+        nextLessons: normalizeNextLessons(parsed.nextLessons || parsed.nextLesson),
       };
     }
   } catch (e) {
@@ -139,6 +153,7 @@ function loadInitialData() {
     homeworks: sortHomeworks(state.homeworks),
     submissions: sortSubmissions(state.submissions),
     problems: sortProblems(state.problems),
+    lessonLogs: sortLessonLogs(state.lessonLogs),
     students: isSupabaseConfigured ? [] : listLocalStudents(),
   };
 }
@@ -227,6 +242,19 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     [state.problems, isTeacher, studentKey]
   );
 
+  const myLessonLogs = useMemo(
+    () =>
+      state.lessonLogs.filter(
+        (l) => isTeacher || !l.studentId || l.studentId === studentKey
+      ),
+    [state.lessonLogs, isTeacher, studentKey]
+  );
+
+  const myNextLesson = useMemo(
+    () => resolveNextLesson(state.nextLessons, studentKey),
+    [state.nextLessons, studentKey]
+  );
+
   /* ------------------------------ 클라우드 동기화 ------------------------------ */
 
   const lastSyncedStudentStateRef = useRef(null);
@@ -277,6 +305,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         progRes,
         stateRes,
         probRes,
+        lessonRes,
         clRes,
         setRes,
         studRes,
@@ -288,8 +317,9 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           ? supabase.from('student_states').select('*').eq('id', key).maybeSingle()
           : Promise.resolve({ data: null, error: null }),
         supabase.from('problem_logs').select('*').order('created_at', { ascending: false }),
+        supabase.from('lesson_logs').select('*').order('date', { ascending: false }),
         supabase.from('custom_checklists').select('*'),
-        supabase.from('app_settings').select('*').eq('id', 'next_lesson').maybeSingle(),
+        supabase.from('app_settings').select('*').in('id', ['next_lesson', 'homework_templates']),
         teacher
           ? supabase.from('profiles').select('*').eq('role', 'student').order('name')
           : Promise.resolve({ data: [], error: null }),
@@ -298,9 +328,15 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
       if (hwRes.error) throw hwRes.error;
       if (subRes.error) throw subRes.error;
 
-      const optionalErrors = [progRes, stateRes, probRes, clRes, setRes, studRes].filter(
-        (r) => r.error && !isMissingSchemaError(r.error)
-      );
+      const optionalErrors = [
+        progRes,
+        stateRes,
+        probRes,
+        lessonRes,
+        clRes,
+        setRes,
+        studRes,
+      ].filter((r) => r.error && !isMissingSchemaError(r.error));
       if (optionalErrors.length > 0) throw optionalErrors[0].error;
 
       let homeworks = (hwRes.data || []).map(homeworkFromRow);
@@ -327,10 +363,11 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         }
       });
 
-      const nextLesson =
-        setRes.data?.value && typeof setRes.data.value === 'object'
-          ? { ...EMPTY_NEXT_LESSON, ...setRes.data.value }
-          : EMPTY_NEXT_LESSON;
+      const settingsRows = Array.isArray(setRes.data) ? setRes.data : [];
+      const nextLessonRow = settingsRows.find((r) => r.id === 'next_lesson');
+      const templatesRow = settingsRows.find((r) => r.id === 'homework_templates');
+      const nextLessons = normalizeNextLessons(nextLessonRow?.value);
+      const homeworkTemplates = Array.isArray(templatesRow?.value) ? templatesRow.value : [];
 
       setState((prev) => {
         const unsynced = prev.submissions.filter(
@@ -360,8 +397,10 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           submissions: sortSubmissions([...unsynced, ...serverSubs]),
           studentStates,
           problems: sortProblems((probRes.data || []).map(problemFromRow)),
+          lessonLogs: sortLessonLogs((lessonRes.data || []).map(lessonLogFromRow)),
           customChecklists,
-          nextLesson,
+          homeworkTemplates,
+          nextLessons,
           students: (studRes.data || []).map((r) => ({
             id: r.id,
             username: r.username,
@@ -477,12 +516,27 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           }
         }
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lesson_logs' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const id = payload.old?.id;
+          setState((prev) => ({ ...prev, lessonLogs: prev.lessonLogs.filter((l) => l.id !== id) }));
+          return;
+        }
+        const log = lessonLogFromRow(payload.new);
+        if (!isTeacher && log.studentId && log.studentId !== studentKey) return;
+        setState((prev) => ({
+          ...prev,
+          lessonLogs: sortLessonLogs(upsertById(prev.lessonLogs, log)),
+        }));
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, (payload) => {
         if (payload.new?.id === 'next_lesson' && payload.new.value) {
           setState((prev) => ({
             ...prev,
-            nextLesson: { ...EMPTY_NEXT_LESSON, ...payload.new.value },
+            nextLessons: normalizeNextLessons(payload.new.value),
           }));
+        } else if (payload.new?.id === 'homework_templates' && Array.isArray(payload.new.value)) {
+          setState((prev) => ({ ...prev, homeworkTemplates: payload.new.value }));
         }
       })
       .subscribe();
@@ -618,7 +672,11 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
   );
 
   const submitChecklist = useCallback(
-    async (subject, subjectHomeworks, { photos = [], clearMemo = true } = {}) => {
+    async (
+      subject,
+      subjectHomeworks,
+      { photos = [], studyMinutes = 0, clearMemo = true } = {}
+    ) => {
       const prof = profileRef.current;
       const key = getStudentKey(prof);
       const s = stateRef.current.studentStates[key] || EMPTY_STUDENT_STATE;
@@ -647,6 +705,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         checklistSummary: buildChecklistSummary(groups, dayChecklist),
         memo: s.memos[subject.id] || '',
         photos,
+        studyMinutes: Math.max(0, Math.round(Number(studyMinutes) || 0)),
         teacherReply: '',
         teacherRepliedAt: null,
         readAt: null,
@@ -691,7 +750,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
   /* -------------------------- 별표·세모 오답 트래커 -------------------------- */
 
   const addProblem = useCallback(
-    async ({ subjectId, book, location, mark, note }) => {
+    async ({ subjectId, book, location, mark, note, photos = [] }) => {
       const prof = profileRef.current;
       const key = getStudentKey(prof);
       if (!key) return false;
@@ -705,12 +764,16 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         location: location.trim(),
         mark: mark === 'triangle' ? 'triangle' : 'star',
         note: note.trim(),
+        photos,
         resolved: false,
         createdAt: new Date().toISOString(),
         resolvedAt: null,
       };
       if (cloud) {
-        const { error } = await supabase.from('problem_logs').insert(problemToRow(item));
+        let { error } = await supabase.from('problem_logs').insert(problemToRow(item));
+        if (error && isMissingSchemaError(error)) {
+          ({ error } = await supabase.from('problem_logs').insert(problemToRowLegacy(item)));
+        }
         if (error) {
           console.error('문제 기록 저장 오류:', error);
           say('문제 기록을 저장하지 못했습니다.');
@@ -750,12 +813,16 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
 
   const deleteProblem = useCallback(
     async (problemId) => {
+      const target = stateRef.current.problems.find((p) => p.id === problemId);
       if (cloud) {
         const { error } = await supabase.from('problem_logs').delete().eq('id', problemId);
         if (error) {
           console.error('문제 삭제 오류:', error);
           say('문제 기록을 삭제하지 못했습니다.');
           return false;
+        }
+        if (target?.photos?.length) {
+          deleteQuestionPhotos(target.photos);
         }
       }
       setState((prev) => ({ ...prev, problems: prev.problems.filter((p) => p.id !== problemId) }));
@@ -863,6 +930,9 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           say('제출 내역 삭제 중 오류가 발생했습니다.');
           return false;
         }
+        if (sub?.photos?.length) {
+          deleteQuestionPhotos(sub.photos);
+        }
       }
       setState((prev) => ({ ...prev, submissions: prev.submissions.filter((s) => s.id !== subId) }));
       return true;
@@ -965,16 +1035,24 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
   );
 
   const saveNextLesson = useCallback(
-    async (lesson) => {
-      const value = {
+    async (lesson, targetStudentId = '') => {
+      const slot = {
         date: lesson.date || '',
         time: lesson.time || '',
         note: (lesson.note || '').trim(),
       };
+      const prevNorm = normalizeNextLessons(stateRef.current.nextLessons);
+      const nextValue = targetStudentId
+        ? {
+            ...prevNorm,
+            byStudent: { ...prevNorm.byStudent, [targetStudentId]: slot },
+          }
+        : { ...prevNorm, default: slot };
+
       if (cloud) {
         const { error } = await supabase.from('app_settings').upsert({
           id: 'next_lesson',
-          value,
+          value: nextValue,
           updated_at: new Date().toISOString(),
         });
         if (error) {
@@ -983,7 +1061,72 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           return false;
         }
       }
-      setState((prev) => ({ ...prev, nextLesson: value }));
+      setState((prev) => ({ ...prev, nextLessons: nextValue }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const saveHomeworkTemplates = useCallback(
+    async (templates) => {
+      if (cloud) {
+        const { error } = await supabase.from('app_settings').upsert({
+          id: 'homework_templates',
+          value: templates,
+          updated_at: new Date().toISOString(),
+        });
+        if (error) {
+          console.error('숙제 템플릿 저장 오류:', error);
+          say('숙제 템플릿을 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, homeworkTemplates: templates }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const addLessonLog = useCallback(
+    async ({ date, studentId, studentName, studentNickname, subjectId, progressText, understanding, feedback, nextGoal }) => {
+      const log = {
+        id: createId('lesson'),
+        date: date || getTodayISO(),
+        studentId: studentId || '',
+        studentName: studentName || '전체 학생',
+        studentNickname: studentNickname || '공통',
+        subjectId,
+        progressText: progressText.trim(),
+        understanding: understanding || '중',
+        feedback: (feedback || '').trim(),
+        nextGoal: (nextGoal || '').trim(),
+        createdAt: new Date().toISOString(),
+      };
+      if (cloud) {
+        const { error } = await supabase.from('lesson_logs').insert(lessonLogToRow(log));
+        if (error) {
+          console.error('수업 일지 저장 오류:', error);
+          say('수업 일지를 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, lessonLogs: sortLessonLogs([log, ...prev.lessonLogs]) }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const deleteLessonLog = useCallback(
+    async (logId) => {
+      if (cloud) {
+        const { error } = await supabase.from('lesson_logs').delete().eq('id', logId);
+        if (error) {
+          console.error('수업 일지 삭제 오류:', error);
+          say('수업 일지를 삭제하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, lessonLogs: prev.lessonLogs.filter((l) => l.id !== logId) }));
       return true;
     },
     [cloud, say]
@@ -1003,6 +1146,8 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     myDoneIds,
     mySubmissions,
     myProblems,
+    myLessonLogs,
+    myNextLesson,
     refresh: fetchCloudData,
     toggleHomeworkDone,
     toggleChecklistItem,
@@ -1022,5 +1167,8 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     saveCustomChecklist,
     resetCustomChecklist,
     saveNextLesson,
+    saveHomeworkTemplates,
+    addLessonLog,
+    deleteLessonLog,
   };
 }

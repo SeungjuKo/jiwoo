@@ -257,3 +257,24 @@ export function listLocalStudents() {
   const store = loadLocalAuth();
   return store.users.filter((u) => u.role !== 'teacher').map(toProfile);
 }
+
+/** 로그인 상태에서 비밀번호 변경 */
+export async function changeAccountPassword(profile, newPassword) {
+  const err = validatePassword(newPassword);
+  if (err) throw new Error(err);
+
+  if (!isSupabaseConfigured || !supabase) {
+    const store = loadLocalAuth();
+    const hash = await hashLocalPassword(newPassword);
+    const users = store.users.map((u) =>
+      u.id === profile.id ? { ...u, passwordHash: hash } : u
+    );
+    saveLocalAuth({ ...store, users });
+    return;
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    throw new Error(error.message || '비밀번호를 변경하지 못했습니다.');
+  }
+}

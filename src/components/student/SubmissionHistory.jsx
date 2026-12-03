@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SUBJECTS } from '../../data/checklists';
-import { formatDateTime, formatKoreanDate } from '../../lib/date';
+import { formatDateTime, formatKoreanDate, formatStudyMinutes } from '../../lib/date';
 
 /** 학생용 과거 제출 기록(히스토리) 조회 화면 */
 export default function SubmissionHistory({ submissions, onBack, onOpenPhoto }) {
@@ -47,6 +47,9 @@ export default function SubmissionHistory({ submissions, onBack, onOpenPhoto }) 
                   <span className="hw-tag">{sub.subjectName}</span>
                   <span className="submission-student">{formatKoreanDate(sub.date)}</span>
                   <span className="hw-date-tag">제출: {formatDateTime(sub.submittedAt)}</span>
+                  {sub.studyMinutes > 0 && (
+                    <span className="hw-flag upcoming">⏱ {formatStudyMinutes(sub.studyMinutes)}</span>
+                  )}
                   {sub.teacherReply && <span className="hw-flag replied">선생님 답변</span>}
                 </div>
                 <button

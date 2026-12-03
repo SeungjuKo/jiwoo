@@ -3,8 +3,10 @@ import { MAX_QUESTION_PHOTOS } from '../../constants';
 import { formatDateTime } from '../../lib/date';
 import { classifyHomeworks } from '../../lib/homework';
 import { uploadQuestionPhoto } from '../../lib/image';
+import { clearTimerSeconds } from '../../lib/timer';
 import ChecklistGroup from './ChecklistGroup';
 import HomeworkItem from './HomeworkItem';
+import StudyTimer from './StudyTimer';
 
 export default function SubjectDetail({
   subject,
@@ -33,6 +35,7 @@ export default function SubjectDetail({
   const [photos, setPhotos] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [clearMemoAfterSubmit, setClearMemoAfterSubmit] = useState(true);
+  const [timerSeconds, setTimerSeconds] = useState(0);
   const fileInputRef = useRef(null);
 
   const { today: todayHws, overdue, upcoming, pastDone } = classifyHomeworks(
@@ -100,6 +103,14 @@ export default function SubjectDetail({
 
       <div className="detail-layout">
         <div>
+          <StudyTimer
+            key={`${studentId}_${subject.id}_${today}`}
+            studentId={studentId}
+            subjectId={subject.id}
+            today={today}
+            onChangeSeconds={setTimerSeconds}
+          />
+
           <div className="section-card">
             <div className="section-head">
               <h3>📌 오늘의 숙제</h3>
@@ -276,8 +287,10 @@ export default function SubjectDetail({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
-                    onSubmit({ photos, clearMemo: clearMemoAfterSubmit });
+                    const studyMinutes = timerSeconds >= 30 ? Math.max(1, Math.round(timerSeconds / 60)) : 0;
+                    onSubmit({ photos, studyMinutes, clearMemo: clearMemoAfterSubmit });
                     setPhotos([]);
+                    if (studyMinutes > 0) clearTimerSeconds(studentId, subject.id, today);
                   }}
                   disabled={submitting || uploading}
                 >

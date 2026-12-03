@@ -6,6 +6,7 @@ import ProblemTracker from '../student/ProblemTracker';
 import WeeklyReport from '../student/WeeklyReport';
 import ChecklistEditor from './ChecklistEditor';
 import HomeworkSendForm from './HomeworkSendForm';
+import LessonLogPanel from './LessonLogPanel';
 import LessonScheduleForm from './LessonScheduleForm';
 import SentHomeworkList from './SentHomeworkList';
 import StudentOverview from './StudentOverview';
@@ -119,9 +120,56 @@ export default function TeacherPanel({
     }
   };
 
+  const handleSaveTemplate = async (tpl) => {
+    const next = [{ id: createId('tpl'), ...tpl }, ...state.homeworkTemplates];
+    if (await data.saveHomeworkTemplates(next)) {
+      showToast(`'${tpl.title}' 템플릿이 저장되었습니다.`);
+    }
+  };
+
+  const handleDeleteTemplate = async (tplId) => {
+    const next = state.homeworkTemplates.filter((t) => t.id !== tplId);
+    if (await data.saveHomeworkTemplates(next)) {
+      showToast('템플릿이 삭제되었습니다.');
+    }
+  };
+
+  const handleSendTemplate = async (tpl, date, targetStudentId) => {
+    const newHw = {
+      id: createId('hw'),
+      subject: tpl.subject,
+      date,
+      category: tpl.category,
+      targetStudentId: targetStudentId || '',
+      title: tpl.title,
+      description: tpl.description,
+    };
+    if (await data.sendHomeworks([newHw])) {
+      const subj = SUBJECTS.find((s) => s.id === tpl.subject);
+      setSentResult({
+        subjectName: subj ? subj.name : tpl.subject,
+        title: tpl.title,
+        date,
+      });
+      navigate('/teacher/send/complete');
+    }
+  };
+
+  const handleDeleteLessonLog = async (log) => {
+    const ok = await confirm({
+      title: '수업 일지를 삭제할까요?',
+      message: `${formatKoreanDate(log.date)} '${log.progressText}' 기록이 삭제됩니다.`,
+      confirmText: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
+    if (await data.deleteLessonLog(log.id)) showToast('수업 일지가 삭제되었습니다.');
+  };
+
   const tabs = [
     { id: 'submissions', label: `📥 제출 내역 (${state.submissions.length})`, badge: unreadCount },
     { id: 'problems', label: '⭐ 별표·세모', badge: unresolvedProblems },
+    { id: 'lessons', label: '📖 수업 일지' },
     { id: 'students', label: '👥 학생별 현황' },
     { id: 'send', label: '📤 숙제 전송' },
     { id: 'settings', label: '⚙️ 체크리스트·일정' },
@@ -136,6 +184,9 @@ export default function TeacherPanel({
       (s) => (s.studentId || `${s.studentName}::${s.studentNickname}`) === reportStudent.key
     );
     const studentProbs = state.problems.filter((p) => p.studentId === reportStudent.key);
+    const studentLessons = state.lessonLogs.filter(
+      (l) => !l.studentId || l.studentId === reportStudent.key
+    );
 
     return (
       <WeeklyReport
@@ -146,6 +197,7 @@ export default function TeacherPanel({
         doneIds={reportStudent.doneIds}
         submissions={studentSubs}
         problems={studentProbs}
+        lessonLogs={studentLessons}
         onBack={() => setReportStudent(null)}
         onCopySummary={onCopyText}
       />
@@ -195,6 +247,20 @@ export default function TeacherPanel({
           isTeacherView
           onToggleResolved={data.toggleProblemResolved}
           onDelete={handleDeleteProblem}
+          onOpenPhoto={onOpenPhoto}
+        />
+      )}
+
+      {tab === 'lessons' && (
+        <LessonLogPanel
+          students={state.students}
+          lessonLogs={state.lessonLogs}
+          onAdd={async (values) => {
+            const ok = await data.addLessonLog(values);
+            if (ok) showToast('수업 일지가 저장되었습니다.');
+            return ok;
+          }}
+          onDelete={handleDeleteLessonLog}
         />
       )}
 
@@ -251,11 +317,15 @@ export default function TeacherPanel({
             key={editingHw?.id || 'new'}
             editingHw={editingHw}
             checklistTemplates={checklistTemplates}
+            homeworkTemplates={state.homeworkTemplates}
             students={state.students}
             cloud={cloud}
             onSubmit={handleSubmitHomework}
             onCancelEdit={() => setEditingHw(null)}
             onSendDefaultSet={handleSendDefaultSet}
+            onSaveTemplate={handleSaveTemplate}
+            onDeleteTemplate={handleDeleteTemplate}
+            onSendTemplate={handleSendTemplate}
             onCopyShareLink={onCopyShareLink}
           />
           <SentHomeworkList
@@ -276,11 +346,13 @@ export default function TeacherPanel({
       {tab === 'settings' && (
         <div className="settings-stack">
           <LessonScheduleForm
-            key={`${state.nextLesson.date}_${state.nextLesson.time}_${state.nextLesson.note}`}
-            nextLesson={state.nextLesson}
-            onSave={async (lesson) => {
-              if (await data.saveNextLesson(lesson)) {
-                showToast(lesson.date ? '다음 수업 일정이 저장되었습니다.' : '수업 일정이 비워졌습니다.');
+            nextLessons={state.nextLessons}
+            students={state.students}
+            onSave={async (lesson, targetStudentId) => {
+              if (await data.saveNextLesson(lesson, targetStudentId)) {
+                showToast(
+                  lesson.date ? '다음 수업 일정이 저장되었습니다.' : '수업 일정이 비워졌습니다.'
+                );
                 return true;
               }
               return false;

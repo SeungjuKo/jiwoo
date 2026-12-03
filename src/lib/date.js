@@ -8,8 +8,13 @@ export function toISODate(date) {
   return `${y}-${m}-${d}`;
 }
 
-export function getTodayISO() {
-  return toISODate(new Date());
+/** 학습 하루 기준 시각(새벽 4시). 00:00~03:59는 전날 학습으로 간주한다. */
+export const STUDY_DAY_CUTOFF_HOUR = 4;
+
+/** 학습 기준 오늘 날짜('YYYY-MM-DD') */
+export function getTodayISO(now = new Date()) {
+  const shifted = new Date(now.getTime() - STUDY_DAY_CUTOFF_HOUR * 60 * 60 * 1000);
+  return toISODate(shifted);
 }
 
 export function parseISODate(isoStr) {
@@ -69,4 +74,14 @@ export function computeDDay(targetIso, todayIso) {
   if (diff === 0) return { days: 0, label: 'D-DAY' };
   if (diff > 0) return { days: diff, label: `D-${diff}` };
   return { days: diff, label: `D+${Math.abs(diff)}` };
+}
+
+/** 분 단위 공부 시간을 읽기 쉽게 변환 (예: 85 -> '1시간 25분') */
+export function formatStudyMinutes(minutes) {
+  const m = Math.max(0, Math.round(Number(minutes) || 0));
+  if (m === 0) return '0분';
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (h === 0) return `${rem}분`;
+  return rem > 0 ? `${h}시간 ${rem}분` : `${h}시간`;
 }

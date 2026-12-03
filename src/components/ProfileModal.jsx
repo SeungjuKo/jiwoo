@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
+import { changeAccountPassword } from '../lib/auth';
 
-export default function ProfileModal({ profile, onSave, onClose }) {
+export default function ProfileModal({ profile, onSave, onPasswordChanged, onClose }) {
   const [name, setName] = useState(profile.name || '');
   const [nickname, setNickname] = useState(profile.nickname || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
 
   useEffect(() => {
     const onKey = (e) => {
@@ -29,10 +35,31 @@ export default function ProfileModal({ profile, onSave, onClose }) {
     }
   };
 
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (pwBusy) return;
+    setPwError('');
+    if (newPassword !== confirmPassword) {
+      setPwError('새 비밀번호가 서로 일치하지 않습니다.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await changeAccountPassword(profile, newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      onPasswordChanged?.();
+    } catch (err) {
+      setPwError(err?.message || '비밀번호를 변경하지 못했습니다.');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-card"
+        className="modal-card modal-scroll"
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-modal-title"
@@ -72,12 +99,52 @@ export default function ProfileModal({ profile, onSave, onClose }) {
           )}
           <div className="modal-actions">
             <button type="button" className="btn btn-secondary" onClick={onClose}>
-              취소
+              닫기
             </button>
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? '저장 중...' : '저장'}
+              {busy ? '저장 중...' : '정보 저장'}
             </button>
           </div>
+        </form>
+
+        <hr className="modal-divider" />
+
+        <h4 className="modal-subtitle">🔑 비밀번호 변경</h4>
+        <form onSubmit={handlePasswordSubmit}>
+          <div className="form-group">
+            <label htmlFor="modal-new-pw">새 비밀번호 (6자 이상)</label>
+            <input
+              id="modal-new-pw"
+              type="password"
+              className="input-control"
+              placeholder="새 비밀번호 입력"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="modal-confirm-pw">새 비밀번호 확인</label>
+            <input
+              id="modal-confirm-pw"
+              type="password"
+              className="input-control"
+              placeholder="새 비밀번호 다시 입력"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </div>
+          {pwError && (
+            <div className="auth-error" role="alert">
+              {pwError}
+            </div>
+          )}
+          <button type="submit" className="btn btn-secondary btn-full" disabled={pwBusy}>
+            {pwBusy ? '변경 중...' : '비밀번호 변경하기'}
+          </button>
         </form>
       </div>
     </div>

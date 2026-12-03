@@ -54,6 +54,7 @@ export function submissionFromRow(row) {
     checklistSummary: row.checklist_summary || [],
     memo: row.memo || '',
     photos: Array.isArray(row.photos) ? row.photos : [],
+    studyMinutes: Number(row.study_minutes) || 0,
     teacherReply: row.teacher_reply || '',
     teacherRepliedAt: row.teacher_replied_at || null,
     readAt: row.read_at || null,
@@ -83,6 +84,7 @@ export function submissionToRow(sub) {
     ...submissionToRowLegacy(sub),
     student_id: sub.studentId || null,
     photos: Array.isArray(sub.photos) ? sub.photos : [],
+    study_minutes: Number(sub.studyMinutes) || 0,
     teacher_reply: sub.teacherReply || '',
     teacher_replied_at: sub.teacherRepliedAt || null,
     read_at: sub.readAt || null,
@@ -143,13 +145,14 @@ export function problemFromRow(row) {
     location: row.location,
     mark: row.mark === 'triangle' ? 'triangle' : 'star',
     note: row.note || '',
+    photos: Array.isArray(row.photos) ? row.photos : [],
     resolved: !!row.resolved,
     createdAt: row.created_at || new Date().toISOString(),
     resolvedAt: row.resolved_at || null,
   };
 }
 
-export function problemToRow(p) {
+export function problemToRowLegacy(p) {
   return {
     id: p.id,
     student_id: p.studentId,
@@ -164,6 +167,71 @@ export function problemToRow(p) {
     created_at: p.createdAt,
     resolved_at: p.resolvedAt || null,
   };
+}
+
+export function problemToRow(p) {
+  return {
+    ...problemToRowLegacy(p),
+    photos: Array.isArray(p.photos) ? p.photos : [],
+  };
+}
+
+export function lessonLogFromRow(row) {
+  return {
+    id: row.id,
+    date: row.date,
+    studentId: row.student_id || '',
+    studentName: row.student_name,
+    studentNickname: row.student_nickname,
+    subjectId: row.subject_id,
+    progressText: row.progress_text,
+    understanding: row.understanding || '중',
+    feedback: row.feedback || '',
+    nextGoal: row.next_goal || '',
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function lessonLogToRow(log) {
+  return {
+    id: log.id,
+    date: log.date,
+    student_id: log.studentId || null,
+    student_name: log.studentName,
+    student_nickname: log.studentNickname,
+    subject_id: log.subjectId,
+    progress_text: log.progressText,
+    understanding: log.understanding || '중',
+    feedback: log.feedback || '',
+    next_goal: log.nextGoal || '',
+    created_at: log.createdAt,
+  };
+}
+
+export const EMPTY_LESSON_SLOT = { date: '', time: '', note: '' };
+
+/** 구 형식({date,time,note})과 신 형식({default,byStudent}) 모두 안전하게 정규화 */
+export function normalizeNextLessons(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { default: { ...EMPTY_LESSON_SLOT }, byStudent: {} };
+  }
+  if ('default' in raw || 'byStudent' in raw) {
+    return {
+      default: { ...EMPTY_LESSON_SLOT, ...(raw.default || {}) },
+      byStudent: raw.byStudent && typeof raw.byStudent === 'object' ? raw.byStudent : {},
+    };
+  }
+  return {
+    default: { ...EMPTY_LESSON_SLOT, date: raw.date || '', time: raw.time || '', note: raw.note || '' },
+    byStudent: {},
+  };
+}
+
+export function resolveNextLesson(nextLessons, studentKey) {
+  const norm = normalizeNextLessons(nextLessons);
+  const specific = studentKey && norm.byStudent[studentKey];
+  if (specific?.date) return { ...EMPTY_LESSON_SLOT, ...specific };
+  return norm.default;
 }
 
 export function progressId(studentKey, homeworkId) {

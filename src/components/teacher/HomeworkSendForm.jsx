@@ -5,11 +5,15 @@ import { getTodayISO } from '../../lib/date';
 export default function HomeworkSendForm({
   editingHw,
   checklistTemplates,
+  homeworkTemplates = [],
   students,
   cloud,
   onSubmit,
   onCancelEdit,
   onSendDefaultSet,
+  onSaveTemplate,
+  onDeleteTemplate,
+  onSendTemplate,
   onCopyShareLink,
 }) {
   const firstCategory = (subjectId) => (checklistTemplates[subjectId] || [])[0]?.title || '';
@@ -146,9 +150,29 @@ export default function HomeworkSendForm({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? '저장 중...' : editingHw ? '수정 내용 저장하기' : '학생에게 숙제 전송하기'}
-        </button>
+        <div className="form-submit-row">
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+            {busy ? '저장 중...' : editingHw ? '수정 내용 저장하기' : '학생에게 숙제 전송하기'}
+          </button>
+          {!editingHw && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-full"
+              style={{ marginTop: '8px' }}
+              disabled={!title.trim()}
+              onClick={() =>
+                onSaveTemplate?.({
+                  subject,
+                  category,
+                  title: title.trim(),
+                  description: description.trim(),
+                })
+              }
+            >
+              ⭐ 자주 쓰는 템플릿으로 저장
+            </button>
+          )}
+        </div>
       </form>
 
       {!editingHw && (
@@ -162,6 +186,37 @@ export default function HomeworkSendForm({
           >
             📦 수학 기본 3단계 숙제 보내기
           </button>
+
+          {homeworkTemplates.length > 0 && (
+            <div className="template-list">
+              <div className="template-heading">저장된 자주 쓰는 템플릿</div>
+              {homeworkTemplates.map((tpl) => {
+                const subj = SUBJECTS.find((s) => s.id === tpl.subject) || SUBJECTS[0];
+                return (
+                  <div key={tpl.id} className="template-row">
+                    <button
+                      type="button"
+                      className="template-send-btn"
+                      onClick={() =>
+                        onSendTemplate?.(tpl, date || getTodayISO(), targetStudentId)
+                      }
+                    >
+                      <span className="hw-tag">{subj.name}</span>
+                      <span className="template-title">{tpl.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="delete-btn"
+                      aria-label={`${tpl.title} 템플릿 삭제`}
+                      onClick={() => onDeleteTemplate?.(tpl.id)}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

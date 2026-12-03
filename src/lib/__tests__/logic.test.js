@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, computeDDay, formatKoreanDate, getRecentDates, isValidISODate } from '../date';
+import {
+  addDays,
+  computeDDay,
+  formatKoreanDate,
+  formatStudyMinutes,
+  getRecentDates,
+  getTodayISO,
+  isValidISODate,
+} from '../date';
 import { validatePassword, validateUsername, usernameToEmail } from '../auth';
+import { resolveNextLesson } from '../mappers';
 import { buildChecklistSummary, countGroupChecked, pruneChecklists } from '../checklist';
 import { classifyHomeworks } from '../homework';
 import { decodeSharePayload, encodeSharePayload, sanitizeHomework, sanitizeSubmission } from '../share';
@@ -109,5 +118,31 @@ describe('auth & D-Day helpers', () => {
     expect(computeDDay('2026-12-03', '2026-12-03')).toEqual({ days: 0, label: 'D-DAY' });
     expect(computeDDay('2026-12-05', '2026-12-03')).toEqual({ days: 2, label: 'D-2' });
     expect(computeDDay('2026-12-01', '2026-12-03')).toEqual({ days: -2, label: 'D+2' });
+  });
+});
+
+describe('study day cutoff, timer format & per-student schedule', () => {
+  it('treats 00:00~03:59 as the previous study day', () => {
+    expect(getTodayISO(new Date(2026, 11, 4, 1, 30))).toBe('2026-12-03');
+    expect(getTodayISO(new Date(2026, 11, 4, 3, 59))).toBe('2026-12-03');
+    expect(getTodayISO(new Date(2026, 11, 4, 4, 0))).toBe('2026-12-04');
+  });
+
+  it('formats study minutes cleanly', () => {
+    expect(formatStudyMinutes(0)).toBe('0분');
+    expect(formatStudyMinutes(45)).toBe('45분');
+    expect(formatStudyMinutes(60)).toBe('1시간');
+    expect(formatStudyMinutes(85)).toBe('1시간 25분');
+  });
+
+  it('resolves per-student next lesson with fallback to default', () => {
+    const settings = {
+      default: { date: '2026-12-06', time: '14:00', note: '공통' },
+      byStudent: {
+        s1: { date: '2026-12-05', time: '18:00', note: '지우' },
+      },
+    };
+    expect(resolveNextLesson(settings, 's1').note).toBe('지우');
+    expect(resolveNextLesson(settings, 's2').note).toBe('공통');
   });
 });

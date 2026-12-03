@@ -68,6 +68,7 @@ create table if not exists public.submissions (
 
 alter table public.submissions add column if not exists student_id text;
 alter table public.submissions add column if not exists photos jsonb default '[]'::jsonb;
+alter table public.submissions add column if not exists study_minutes integer default 0;
 alter table public.submissions add column if not exists teacher_reply text default '';
 alter table public.submissions add column if not exists teacher_replied_at timestamptz;
 alter table public.submissions add column if not exists read_at timestamptz;
@@ -107,13 +108,36 @@ create table if not exists public.problem_logs (
   location text not null,
   mark text not null check (mark in ('star', 'triangle')),
   note text default '',
+  photos jsonb default '[]'::jsonb,
   resolved boolean default false,
   created_at timestamptz default now(),
   resolved_at timestamptz
 );
 
+alter table public.problem_logs add column if not exists photos jsonb default '[]'::jsonb;
+
 create index if not exists idx_problem_logs_student
   on public.problem_logs (student_id);
+
+-- ============================================================================
+-- 3-2. 수업 진도표 & 수업 일지 (교사 기록)
+-- ============================================================================
+create table if not exists public.lesson_logs (
+  id text primary key,
+  date text not null,
+  student_id text,
+  student_name text not null,
+  student_nickname text not null,
+  subject_id text not null,
+  progress_text text not null,
+  understanding text default '중',
+  feedback text default '',
+  next_goal text default '',
+  created_at timestamptz default now()
+);
+
+create index if not exists idx_lesson_logs_student
+  on public.lesson_logs (student_id);
 
 -- ============================================================================
 -- 4. 과목별 커스텀 체크리스트 & 앱 설정(다음 수업 일정)
@@ -139,6 +163,7 @@ alter table public.submissions enable row level security;
 alter table public.homework_progress enable row level security;
 alter table public.student_states enable row level security;
 alter table public.problem_logs enable row level security;
+alter table public.lesson_logs enable row level security;
 alter table public.custom_checklists enable row level security;
 alter table public.app_settings enable row level security;
 
@@ -243,6 +268,23 @@ create policy "problem_logs_write" on public.problem_logs
   using (public.is_teacher() or student_id = auth.uid()::text)
   with check (public.is_teacher() or student_id = auth.uid()::text);
 
+-- lesson_logs: 교사만 작성/수정/삭제, 학생은 전체 또는 본인 수업 일지만 조회
+drop policy if exists "lesson_logs_select" on public.lesson_logs;
+create policy "lesson_logs_select" on public.lesson_logs
+  for select to authenticated
+  using (
+    public.is_teacher()
+    or student_id is null
+    or student_id = ''
+    or student_id = auth.uid()::text
+  );
+
+drop policy if exists "lesson_logs_teacher_write" on public.lesson_logs;
+create policy "lesson_logs_teacher_write" on public.lesson_logs
+  for all to authenticated
+  using (public.is_teacher())
+  with check (public.is_teacher());
+
 -- custom_checklists & app_settings: 로그인 사용자 모두 조회, 교사만 수정
 drop policy if exists "custom_checklists_select" on public.custom_checklists;
 create policy "custom_checklists_select" on public.custom_checklists
@@ -299,6 +341,7 @@ begin
     'homework_progress',
     'student_states',
     'problem_logs',
+    'lesson_logs',
     'custom_checklists',
     'app_settings'
   ] loop

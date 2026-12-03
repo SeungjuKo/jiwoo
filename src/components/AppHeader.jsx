@@ -7,6 +7,8 @@ export default function AppHeader({
   syncing,
   online,
   unresolvedProblemsCount,
+  isDark,
+  onToggleTheme,
   onEditProfile,
   onSignOut,
   onRefresh,
@@ -75,6 +77,15 @@ export default function AppHeader({
               </span>
             </div>
             <div className="header-actions">
+              <button
+                type="button"
+                className="edit-profile-btn"
+                onClick={onToggleTheme}
+                aria-label={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+                title={isDark ? '라이트 모드로 전환' : '다크 모드로 전환'}
+              >
+                {isDark ? '☀️' : '🌙'}
+              </button>
               <button type="button" className="edit-profile-btn" onClick={onEditProfile}>
                 정보 수정
               </button>
