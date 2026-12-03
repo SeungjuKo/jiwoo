@@ -1984,3 +1984,499 @@ textarea:focus-visible,
     padding: 0;
   }
 }
+
+/* ==========================================================================
+   iPhone & iPad Responsive Optimization (Safe Area, Touch, Bottom Tab Bar)
+   ========================================================================== */
+html {
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+label,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.onboarding-wrap {
+  min-height: 100dvh;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.app-header {
+  padding-top: env(safe-area-inset-top);
+}
+
+.user-identity,
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-text-short {
+  display: none;
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
+/* iOS Safari / iPadOS Safari 입력창 포커스 자동 확대 방지 */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  .input-control,
+  .filter-bar .input-control,
+  .editor-item-row .input-control,
+  .editor-add-row .input-control,
+  .compact-select {
+    font-size: 16px;
+  }
+}
+
+/* iPad 세로 & 태블릿 (768px ~ 1024px) */
+@media (min-width: 768px) and (max-width: 1024px) {
+  .header-inner {
+    padding: 12px max(20px, env(safe-area-inset-right)) 12px
+      max(20px, env(safe-area-inset-left));
+  }
+
+  .container {
+    padding: 22px max(20px, env(safe-area-inset-right))
+      calc(64px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+
+  .subject-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .detail-layout {
+    grid-template-columns: 330px 1fr;
+    gap: 18px;
+  }
+
+  .btn,
+  .mode-btn {
+    min-height: 40px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 900px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* iPhone 및 모바일 (<= 767px) */
+@media (max-width: 767px) {
+  body {
+    font-size: 15px;
+  }
+
+  .header-inner {
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px
+      max(12px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+
+  .user-meta {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .user-identity {
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .user-greeting {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .user-nick {
+    font-weight: 500;
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+
+  .header-actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .edit-profile-btn,
+  .sync-pill {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    min-height: 30px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .sync-text-full {
+    display: none;
+  }
+
+  .sync-text-short {
+    display: inline;
+  }
+
+  .desktop-student-nav {
+    display: none;
+  }
+
+  .header-nav-group {
+    width: 100%;
+  }
+
+  .mode-role-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .mode-role-switch .mode-btn {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  /* 모바일 하단 고정 탭바 */
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    padding: 6px max(6px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+
+  .bottom-nav-btn {
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 2px;
+    min-height: 46px;
+    color: var(--text-light);
+    font-weight: 700;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+
+  .bottom-nav-btn.active {
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  .bottom-nav-icon {
+    position: relative;
+    font-size: 19px;
+    line-height: 1.1;
+  }
+
+  .bottom-nav-label {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .bottom-nav-badge {
+    position: absolute;
+    top: -4px;
+    right: -11px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 컨테이너 & Safe Area */
+  .container {
+    padding: 14px max(12px, env(safe-area-inset-right))
+      calc(90px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  /* 배너 & 대시보드 */
+  .lesson-banner {
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    gap: 10px;
+  }
+
+  .lesson-banner .btn {
+    width: 100%;
+  }
+
+  .hero-banner {
+    padding: 16px;
+    margin-bottom: 14px;
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .hero-banner h2 {
+    font-size: 17px;
+    line-height: 1.35;
+  }
+
+  .overall-stat {
+    width: 100%;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+
+  .stat-num {
+    font-size: 20px;
+  }
+
+  /* 아이폰 2열 과목 카드 그리드 (5번째 카드는 가로 전체) */
+  .subject-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .subject-card {
+    padding: 14px 12px;
+    min-height: 142px;
+    gap: 8px;
+    border-radius: 15px;
+  }
+
+  .subject-card:hover {
+    transform: none;
+  }
+
+  .subject-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    min-height: auto;
+  }
+
+  .subject-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+    border-radius: 10px;
+  }
+
+  .hw-badge {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+
+  .subject-name {
+    font-size: 15.5px;
+  }
+
+  .subject-sub {
+    font-size: 11.5px;
+  }
+
+  .subject-foot {
+    font-size: 11.5px;
+    flex-wrap: wrap;
+  }
+
+  /* 학습 통계 3열 컴팩트 유지 */
+  .dashboard-lower {
+    margin-top: 14px;
+    gap: 14px;
+  }
+
+  .stats-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .report-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat-tile {
+    padding: 10px 8px;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-size: 17px;
+  }
+
+  .day-bars {
+    gap: 4px;
+  }
+
+  .day-bar-track {
+    height: 62px;
+  }
+
+  .day-bar-label {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  /* 상세 화면 & 터치 영역 */
+  .detail-header {
+    margin-bottom: 14px;
+  }
+
+  .detail-title-wrap h2 {
+    font-size: 19px;
+  }
+
+  .section-card {
+    padding: 15px 14px;
+    margin-bottom: 14px;
+    border-radius: 15px;
+  }
+
+  .section-head h3 {
+    font-size: 16px;
+  }
+
+  .checklist-group {
+    padding: 14px 12px;
+  }
+
+  .cl-title {
+    font-size: 15.5px;
+  }
+
+  .cl-item,
+  .hw-item {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .custom-check {
+    width: 24px;
+    height: 24px;
+  }
+
+  .cl-text {
+    font-size: 14.5px;
+  }
+
+  .submit-card {
+    padding: 16px 14px;
+  }
+
+  .submit-actions,
+  .complete-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .submit-actions .btn,
+  .complete-actions .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* 교사용 탭 가로 스크롤 1줄 */
+  .tab-switch {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .tab-switch::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-switch .mode-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .filter-bar .input-control,
+  .compact-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .segmented-btn {
+    padding: 7px 4px;
+    font-size: 12.5px;
+  }
+
+  /* 배너 · 토스트 · 모달 */
+  .praise-banner {
+    top: calc(env(safe-area-inset-top) + 58px);
+    max-width: calc(100vw - 24px);
+    padding: 10px 16px;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  .toast {
+    bottom: calc(env(safe-area-inset-bottom) + 78px);
+    max-width: calc(100vw - 24px);
+    font-size: 13px;
+    padding: 10px 14px;
+  }
+
+  .onboarding-card {
+    padding: 26px 20px;
+    border-radius: 20px;
+  }
+
+  .onboarding-card h1 {
+    font-size: 20px;
+  }
+
+  .modal-card {
+    padding: 20px 18px;
+  }
+
+  .modal-actions .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+}
