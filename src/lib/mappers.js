@@ -54,6 +54,7 @@ export function submissionFromRow(row) {
     checklistSummary: row.checklist_summary || [],
     memo: row.memo || '',
     photos: Array.isArray(row.photos) ? row.photos : [],
+    teacherPhotos: Array.isArray(row.teacher_photos) ? row.teacher_photos : [],
     studyMinutes: Number(row.study_minutes) || 0,
     teacherReply: row.teacher_reply || '',
     teacherRepliedAt: row.teacher_replied_at || null,
@@ -84,6 +85,7 @@ export function submissionToRow(sub) {
     ...submissionToRowLegacy(sub),
     student_id: sub.studentId || null,
     photos: Array.isArray(sub.photos) ? sub.photos : [],
+    teacher_photos: Array.isArray(sub.teacherPhotos) ? sub.teacherPhotos : [],
     study_minutes: Number(sub.studyMinutes) || 0,
     teacher_reply: sub.teacherReply || '',
     teacher_replied_at: sub.teacherRepliedAt || null,
@@ -236,4 +238,38 @@ export function resolveNextLesson(nextLessons, studentKey) {
 
 export function progressId(studentKey, homeworkId) {
   return `${studentKey}__${homeworkId}`;
+}
+
+export function examFromRow(row) {
+  return {
+    id: row.id,
+    studentId: row.student_id,
+    studentName: row.student_name,
+    studentNickname: row.student_nickname,
+    title: row.title,
+    examType: row.exam_type || '내신',
+    date: row.date,
+    subjectId: row.subject_id || '',
+    score: row.score !== null && row.score !== undefined ? Number(row.score) : null,
+    grade: row.grade !== null && row.grade !== undefined ? Number(row.grade) : null,
+    note: row.note || '',
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function examToRow(e) {
+  return {
+    id: e.id,
+    student_id: e.studentId,
+    student_name: e.studentName,
+    student_nickname: e.studentNickname,
+    title: e.title,
+    exam_type: e.examType || '내신',
+    date: e.date,
+    subject_id: e.subjectId || '',
+    score: e.score !== null && e.score !== '' ? Number(e.score) : null,
+    grade: e.grade !== null && e.grade !== '' ? Number(e.grade) : null,
+    note: e.note || '',
+    created_at: e.createdAt,
+  };
 }

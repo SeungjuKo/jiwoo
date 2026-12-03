@@ -1,6 +1,6 @@
 import { LOCAL_AUTH_KEY, TEACHER_NAME, TEACHER_NICKNAME } from '../constants';
 import { createId } from './id';
-import { uploadAvatarPhoto } from './image';
+import { deleteQuestionPhotos, uploadAvatarPhoto } from './image';
 import { isSupabaseConfigured, supabase } from './supabase';
 
 const EMAIL_DOMAIN = 'seolwol.local';
@@ -235,9 +235,13 @@ export async function updateCurrentProfile(profile, { name, nickname, avatarFile
   const trimmedNick = (nickname || '').trim();
   if (!trimmedName || !trimmedNick) throw new Error('이름과 별명을 모두 입력해 주세요.');
 
-  let avatarUrl = removeAvatar ? '' : profile.avatarUrl || '';
+  const previousAvatar = profile.avatarUrl || '';
+  let avatarUrl = removeAvatar ? '' : previousAvatar;
   if (avatarFile) {
     avatarUrl = await uploadAvatarPhoto(avatarFile, profile.id);
+  }
+  if ((avatarFile || removeAvatar) && previousAvatar && previousAvatar !== avatarUrl) {
+    deleteQuestionPhotos([previousAvatar]);
   }
 
   if (!isSupabaseConfigured || !supabase) {
@@ -304,5 +308,31 @@ export async function changeAccountPassword(profile, newPassword) {
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) {
     throw new Error(error.message || '비밀번호를 변경하지 못했습니다.');
+  }
+}
+
+/** 교사가 학생 비밀번호를 임시 비밀번호로 초기화 (Supabase Edge Function 또는 로컬 폴백) */
+export async function resetStudentPasswordByTeacher(studentId, newPassword) {
+  const err = validatePassword(newPassword);
+  if (err) throw new Error(err);
+
+  if (!isSupabaseConfigured || !supabase) {
+    const store = loadLocalAuth();
+    const hash = await hashLocalPassword(newPassword);
+    const users = store.users.map((u) =>
+      u.id === studentId ? { ...u, passwordHash: hash } : u
+    );
+    saveLocalAuth({ ...store, users });
+    return;
+  }
+
+  const { data, error } = await supabase.functions.invoke('reset-student-password', {
+    body: { studentId, newPassword },
+  });
+  if (error || data?.error) {
+    throw new Error(
+      data?.error ||
+        '비밀번호 초기화 함수(reset-student-password)가 아직 Supabase에 배포되지 않았습니다. README의 Edge Function 배포 가이드를 참고해 주세요.'
+    );
   }
 }

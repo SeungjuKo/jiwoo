@@ -25,6 +25,7 @@ import SubmitComplete from './components/student/SubmitComplete';
 const ProblemTracker = lazy(() => import('./components/student/ProblemTracker'));
 const SubmissionHistory = lazy(() => import('./components/student/SubmissionHistory'));
 const WeeklyReport = lazy(() => import('./components/student/WeeklyReport'));
+const SharedReportView = lazy(() => import('./components/student/SharedReportView'));
 const TeacherPanel = lazy(() => import('./components/teacher/TeacherPanel'));
 
 const TEACHER_TABS = ['submissions', 'problems', 'lessons', 'students', 'send', 'settings'];
@@ -133,6 +134,7 @@ export default function App() {
     mySubmissions,
     myProblems,
     myLessonLogs,
+    myExamRecords,
     myNextLesson,
   } = data;
   isTeacherRef.current = isTeacher;
@@ -140,9 +142,10 @@ export default function App() {
   /* -------------------------------- 라우팅 -------------------------------- */
   const [section, param, extra] = segments;
   const isTeacherView = section === 'teacher';
+  const isPublicSharedReport = section === 'shared-report' && Boolean(param);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || isPublicSharedReport) return;
     if (isTeacherView && !isTeacher) {
       navigate('/', { replace: true });
     } else if (isTeacherView && !TEACHER_TABS.includes(param)) {
@@ -154,7 +157,7 @@ export default function App() {
     } else if (section && section !== 'teacher' && !STUDENT_SECTIONS.includes(section)) {
       navigate('/', { replace: true });
     }
-  }, [profile, isTeacherView, isTeacher, section, param, extra, submittedResult, navigate]);
+  }, [profile, isPublicSharedReport, isTeacherView, isTeacher, section, param, extra, submittedResult, navigate]);
 
   const initialRedirectUser = useRef(null);
   useEffect(() => {
@@ -284,12 +287,39 @@ export default function App() {
     if (await data.deleteProblem(p.id)) showToast('문제 기록이 삭제되었습니다.');
   };
 
+  const handleDeleteExam = async (ex) => {
+    const ok = await feedback.confirm({
+      title: '시험 기록을 삭제할까요?',
+      message: `'${ex.title}' 기록이 삭제됩니다.`,
+      confirmText: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
+    if (await data.deleteExamRecord(ex.id)) showToast('시험 기록이 삭제되었습니다.');
+  };
+
   /* -------------------------------- 렌더링 -------------------------------- */
   const activeSubject = section === 'subject' ? SUBJECTS.find((s) => s.id === param) : null;
   const subjectHomeworks = useMemo(
     () => (activeSubject ? visibleHomeworks.filter((h) => h.subject === activeSubject.id) : []),
     [activeSubject, visibleHomeworks]
   );
+
+  if (isPublicSharedReport) {
+    return (
+      <Suspense
+        fallback={
+          <section className="onboarding-wrap">
+            <div className="onboarding-card" style={{ textAlign: 'center' }}>
+              <p style={{ marginBottom: 0 }}>주간 학습 리포트를 불러오는 중...</p>
+            </div>
+          </section>
+        }
+      >
+        <SharedReportView reportId={param.split('?')[0]} />
+      </Suspense>
+    );
+  }
 
   if (authLoading) {
     return (
@@ -336,7 +366,9 @@ export default function App() {
   } else if (section === 'history') {
     content = (
       <SubmissionHistory
+        today={today}
         submissions={mySubmissions}
+        lessonLogs={myLessonLogs}
         onBack={() => navigate('/')}
         onOpenPhoto={setLightboxPhoto}
       />
@@ -365,6 +397,7 @@ export default function App() {
   } else if (section === 'report') {
     content = (
       <WeeklyReport
+        studentId={profile.id}
         studentName={profile.name}
         studentNickname={profile.nickname}
         today={today}
@@ -373,8 +406,16 @@ export default function App() {
         submissions={mySubmissions}
         problems={myProblems}
         lessonLogs={myLessonLogs}
+        examRecords={myExamRecords}
+        onAddExam={async (values) => {
+          const ok = await data.addExamRecord(values);
+          if (ok) showToast('시험 기록이 저장되었습니다.');
+          return ok;
+        }}
+        onDeleteExam={handleDeleteExam}
         onBack={() => navigate('/')}
         onCopySummary={handleCopyReportText}
+        onNotify={showToast}
       />
     );
   } else if (activeSubject && extra === 'complete' && submittedResult) {

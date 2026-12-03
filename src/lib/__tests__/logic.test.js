@@ -10,6 +10,7 @@ import {
 } from '../date';
 import { validatePassword, validateUsername, usernameToEmail } from '../auth';
 import { resolveNextLesson } from '../mappers';
+import { computeElapsedSeconds } from '../timer';
 import { buildChecklistSummary, countGroupChecked, pruneChecklists } from '../checklist';
 import { classifyHomeworks } from '../homework';
 import { decodeSharePayload, encodeSharePayload, sanitizeHomework, sanitizeSubmission } from '../share';
@@ -144,5 +145,12 @@ describe('study day cutoff, timer format & per-student schedule', () => {
     };
     expect(resolveNextLesson(settings, 's1').note).toBe('지우');
     expect(resolveNextLesson(settings, 's2').note).toBe('공통');
+  });
+});
+
+describe('timestamp stopwatch helper', () => {
+  it('computes accurate elapsed seconds across background time', () => {
+    expect(computeElapsedSeconds({ accumulated: 120, startedAt: null }, 100000)).toBe(120);
+    expect(computeElapsedSeconds({ accumulated: 120, startedAt: 10000 }, 75000)).toBe(185);
   });
 });

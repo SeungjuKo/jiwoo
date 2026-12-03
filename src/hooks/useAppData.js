@@ -20,6 +20,8 @@ import {
   pruneChecklists,
 } from '../lib/checklist';
 import {
+  examFromRow,
+  examToRow,
   homeworkFromRow,
   homeworkToRow,
   homeworkToRowLegacy,
@@ -83,6 +85,13 @@ function sortLessonLogs(list) {
   });
 }
 
+function sortExams(list) {
+  return [...list].sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+}
+
 function upsertById(list, item) {
   const idx = list.findIndex((x) => x.id === item.id);
   if (idx === -1) return [item, ...list];
@@ -99,6 +108,7 @@ function loadInitialData() {
     studentStates: {},
     problems: [],
     lessonLogs: [],
+    examRecords: [],
     customChecklists: {},
     homeworkTemplates: [],
     nextLessons: EMPTY_NEXT_LESSONS,
@@ -123,6 +133,7 @@ function loadInitialData() {
             : {},
         problems: Array.isArray(parsed.problems) ? parsed.problems : [],
         lessonLogs: Array.isArray(parsed.lessonLogs) ? parsed.lessonLogs : [],
+        examRecords: Array.isArray(parsed.examRecords) ? parsed.examRecords : [],
         customChecklists:
           parsed.customChecklists && typeof parsed.customChecklists === 'object'
             ? parsed.customChecklists
@@ -154,6 +165,7 @@ function loadInitialData() {
     submissions: sortSubmissions(state.submissions),
     problems: sortProblems(state.problems),
     lessonLogs: sortLessonLogs(state.lessonLogs),
+    examRecords: sortExams(state.examRecords),
     students: isSupabaseConfigured ? [] : listLocalStudents(),
   };
 }
@@ -250,6 +262,11 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     [state.lessonLogs, isTeacher, studentKey]
   );
 
+  const myExamRecords = useMemo(
+    () => state.examRecords.filter((e) => isTeacher || e.studentId === studentKey),
+    [state.examRecords, isTeacher, studentKey]
+  );
+
   const myNextLesson = useMemo(
     () => resolveNextLesson(state.nextLessons, studentKey),
     [state.nextLessons, studentKey]
@@ -306,6 +323,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         stateRes,
         probRes,
         lessonRes,
+        examRes,
         clRes,
         setRes,
         studRes,
@@ -318,6 +336,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           : Promise.resolve({ data: null, error: null }),
         supabase.from('problem_logs').select('*').order('created_at', { ascending: false }),
         supabase.from('lesson_logs').select('*').order('date', { ascending: false }),
+        supabase.from('exam_records').select('*').order('date', { ascending: false }),
         supabase.from('custom_checklists').select('*'),
         supabase.from('app_settings').select('*').in('id', ['next_lesson', 'homework_templates']),
         teacher
@@ -333,6 +352,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         stateRes,
         probRes,
         lessonRes,
+        examRes,
         clRes,
         setRes,
         studRes,
@@ -398,6 +418,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           studentStates,
           problems: sortProblems((probRes.data || []).map(problemFromRow)),
           lessonLogs: sortLessonLogs((lessonRes.data || []).map(lessonLogFromRow)),
+          examRecords: sortExams((examRes.data || []).map(examFromRow)),
           customChecklists,
           homeworkTemplates,
           nextLessons,
@@ -527,6 +548,19 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         setState((prev) => ({
           ...prev,
           lessonLogs: sortLessonLogs(upsertById(prev.lessonLogs, log)),
+        }));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'exam_records' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const id = payload.old?.id;
+          setState((prev) => ({ ...prev, examRecords: prev.examRecords.filter((e) => e.id !== id) }));
+          return;
+        }
+        const ex = examFromRow(payload.new);
+        if (!isTeacher && ex.studentId !== studentKey) return;
+        setState((prev) => ({
+          ...prev,
+          examRecords: sortExams(upsertById(prev.examRecords, ex)),
         }));
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, (payload) => {
@@ -675,7 +709,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     async (
       subject,
       subjectHomeworks,
-      { photos = [], studyMinutes = 0, clearMemo = true } = {}
+      { photos = [], studyMinutes = 0, clearMemo = true, updateExistingId = '' } = {}
     ) => {
       const prof = profileRef.current;
       const key = getStudentKey(prof);
@@ -690,8 +724,21 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
       const groups =
         stateRef.current.customChecklists[subject.id] || CHECKLIST_TEMPLATES[subject.id] || [];
 
+      const existing = updateExistingId
+        ? stateRef.current.submissions.find((x) => x.id === updateExistingId)
+        : null;
+
+      const mergedPhotos = existing ? [...(existing.photos || []), ...photos] : photos;
+      const mergedMinutes =
+        (existing?.studyMinutes || 0) + Math.max(0, Math.round(Number(studyMinutes) || 0));
+      const newMemo = s.memos[subject.id] || '';
+      const mergedMemo =
+        existing && existing.memo && newMemo && existing.memo !== newMemo
+          ? `${existing.memo}\n${newMemo}`
+          : newMemo || existing?.memo || '';
+
       const submission = {
-        id: createId('sub'),
+        id: existing ? existing.id : createId('sub'),
         submittedAt: new Date().toISOString(),
         date: day,
         studentId: key,
@@ -703,16 +750,20 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
         homeworkTotalCount: subjectHomeworks.length,
         homeworks: subjectHomeworks.map((h) => ({ title: h.title, done: doneIds.has(h.id) })),
         checklistSummary: buildChecklistSummary(groups, dayChecklist),
-        memo: s.memos[subject.id] || '',
-        photos,
-        studyMinutes: Math.max(0, Math.round(Number(studyMinutes) || 0)),
-        teacherReply: '',
-        teacherRepliedAt: null,
+        memo: mergedMemo,
+        photos: mergedPhotos,
+        teacherPhotos: existing?.teacherPhotos || [],
+        studyMinutes: mergedMinutes,
+        teacherReply: existing?.teacherReply || '',
+        teacherRepliedAt: existing?.teacherRepliedAt || null,
         readAt: null,
         syncStatus: cloud ? 'pending' : 'synced',
       };
 
-      setState((prev) => ({ ...prev, submissions: [submission, ...prev.submissions] }));
+      setState((prev) => ({
+        ...prev,
+        submissions: sortSubmissions(upsertById(prev.submissions, submission)),
+      }));
 
       if (clearMemo && s.memos[subject.id]) {
         updateMyState((prev) => ({ ...prev, memos: { ...prev.memos, [subject.id]: '' } }));
@@ -930,8 +981,9 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
           say('제출 내역 삭제 중 오류가 발생했습니다.');
           return false;
         }
-        if (sub?.photos?.length) {
-          deleteQuestionPhotos(sub.photos);
+        const allPhotos = [...(sub?.photos || []), ...(sub?.teacherPhotos || [])];
+        if (allPhotos.length) {
+          deleteQuestionPhotos(allPhotos);
         }
       }
       setState((prev) => ({ ...prev, submissions: prev.submissions.filter((s) => s.id !== subId) }));
@@ -986,6 +1038,70 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
       );
     },
     [patchSubmission]
+  );
+
+  const addTeacherAnnotatedPhoto = useCallback(
+    (subId, photo) => {
+      const sub = stateRef.current.submissions.find((s) => s.id === subId);
+      if (!sub) return Promise.resolve(false);
+      const nextPhotos = [...(sub.teacherPhotos || []), photo];
+      const now = new Date().toISOString();
+      return patchSubmission(
+        subId,
+        { teacherPhotos: nextPhotos, teacherRepliedAt: now, readAt: now },
+        { teacher_photos: nextPhotos, teacher_replied_at: now, read_at: now }
+      );
+    },
+    [patchSubmission]
+  );
+
+  const addExamRecord = useCallback(
+    async ({ title, examType, date, subjectId, score, grade, note }) => {
+      const prof = profileRef.current;
+      const key = getStudentKey(prof);
+      if (!key) return false;
+      const rec = {
+        id: createId('exam'),
+        studentId: key,
+        studentName: prof.name,
+        studentNickname: prof.nickname,
+        title: title.trim(),
+        examType: examType || '내신',
+        date: date || getTodayISO(),
+        subjectId: subjectId || '',
+        score: score !== '' && score !== null && score !== undefined ? Number(score) : null,
+        grade: grade !== '' && grade !== null && grade !== undefined ? Number(grade) : null,
+        note: (note || '').trim(),
+        createdAt: new Date().toISOString(),
+      };
+      if (cloud) {
+        const { error } = await supabase.from('exam_records').insert(examToRow(rec));
+        if (error) {
+          console.error('시험 기록 저장 오류:', error);
+          say('시험 기록을 저장하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, examRecords: sortExams([rec, ...prev.examRecords]) }));
+      return true;
+    },
+    [cloud, say]
+  );
+
+  const deleteExamRecord = useCallback(
+    async (examId) => {
+      if (cloud) {
+        const { error } = await supabase.from('exam_records').delete().eq('id', examId);
+        if (error) {
+          console.error('시험 기록 삭제 오류:', error);
+          say('시험 기록을 삭제하지 못했습니다.');
+          return false;
+        }
+      }
+      setState((prev) => ({ ...prev, examRecords: prev.examRecords.filter((e) => e.id !== examId) }));
+      return true;
+    },
+    [cloud, say]
   );
 
   const saveCustomChecklist = useCallback(
@@ -1147,6 +1263,7 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     mySubmissions,
     myProblems,
     myLessonLogs,
+    myExamRecords,
     myNextLesson,
     refresh: fetchCloudData,
     toggleHomeworkDone,
@@ -1158,12 +1275,15 @@ export function useAppData({ profile, notify, onNewHomework } = {}) {
     addProblem,
     toggleProblemResolved,
     deleteProblem,
+    addExamRecord,
+    deleteExamRecord,
     sendHomeworks,
     updateHomework,
     deleteHomework,
     deleteSubmission,
     markSubmissionRead,
     replyToSubmission,
+    addTeacherAnnotatedPhoto,
     saveCustomChecklist,
     resetCustomChecklist,
     saveNextLesson,

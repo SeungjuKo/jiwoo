@@ -15,6 +15,7 @@ export default function SubmissionList({
   onReply,
   onDelete,
   onOpenPhoto,
+  onAnnotatePhoto,
 }) {
   const [expandedId, setExpandedId] = useState(null);
 
@@ -132,6 +133,7 @@ export default function SubmissionList({
             onReply={onReply}
             onDelete={onDelete}
             onOpenPhoto={onOpenPhoto}
+            onAnnotatePhoto={onAnnotatePhoto}
           />
         ))
       )}

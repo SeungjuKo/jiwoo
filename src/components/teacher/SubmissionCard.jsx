@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatDateTime, formatKoreanDate, formatStudyMinutes } from '../../lib/date';
+import { PenIcon } from '../Icons';
 
 export default function SubmissionCard({
   sub,
@@ -8,6 +9,7 @@ export default function SubmissionCard({
   onReply,
   onDelete,
   onOpenPhoto,
+  onAnnotatePhoto,
 }) {
   const [draft, setDraft] = useState(sub.teacherReply || '');
   const [saving, setSaving] = useState(false);
@@ -77,15 +79,45 @@ export default function SubmissionCard({
       {sub.photos?.length > 0 && (
         <div className="photo-strip">
           {sub.photos.map((photo, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className="photo-thumb-btn"
-              onClick={() => onOpenPhoto(photo)}
-            >
-              <img src={photo.url} alt={photo.name || `학생 첨부 사진 ${idx + 1}`} />
-            </button>
+            <div key={idx} className="photo-thumb-wrap">
+              <button
+                type="button"
+                className="photo-thumb-btn"
+                onClick={() => onOpenPhoto(photo)}
+              >
+                <img src={photo.url} alt={photo.name || `학생 첨부 사진 ${idx + 1}`} />
+              </button>
+              {onAnnotatePhoto && (
+                <button
+                  type="button"
+                  className="photo-annotate-btn"
+                  title="빨간 펜 첨삭"
+                  aria-label="빨간 펜 첨삭"
+                  onClick={() => onAnnotatePhoto(sub, photo)}
+                >
+                  <PenIcon width={12} height={12} />
+                </button>
+              )}
+            </div>
           ))}
+        </div>
+      )}
+
+      {sub.teacherPhotos?.length > 0 && (
+        <div className="teacher-reply-banner">
+          <strong>선생님 첨삭 사진</strong>
+          <div className="photo-strip">
+            {sub.teacherPhotos.map((photo, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className="photo-thumb-btn"
+                onClick={() => onOpenPhoto(photo)}
+              >
+                <img src={photo.url} alt={`첨삭 사진 ${idx + 1}`} />
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

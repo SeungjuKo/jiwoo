@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { SUBJECTS, createDefaultHomeworks } from '../../data/checklists';
+import { resetStudentPasswordByTeacher } from '../../lib/auth';
 import { formatKoreanDate } from '../../lib/date';
 import { createId } from '../../lib/id';
+import {
+  BookIcon,
+  InboxIcon,
+  SendIcon,
+  SlidersIcon,
+  StarIcon,
+  UsersIcon,
+} from '../Icons';
 import ProblemTracker from '../student/ProblemTracker';
 import WeeklyReport from '../student/WeeklyReport';
 import ChecklistEditor from './ChecklistEditor';
 import HomeworkSendForm from './HomeworkSendForm';
 import LessonLogPanel from './LessonLogPanel';
 import LessonScheduleForm from './LessonScheduleForm';
+import PhotoAnnotatorModal from './PhotoAnnotatorModal';
 import SentHomeworkList from './SentHomeworkList';
 import StudentOverview from './StudentOverview';
 import SubmissionList from './SubmissionList';
@@ -29,6 +39,7 @@ export default function TeacherPanel({
   const [editingHw, setEditingHw] = useState(null);
   const [sentResult, setSentResult] = useState(null);
   const [reportStudent, setReportStudent] = useState(null);
+  const [annotating, setAnnotating] = useState(null);
 
   const { state, cloud, today, checklistTemplates } = data;
   const { confirm, showToast } = feedback;
@@ -166,13 +177,27 @@ export default function TeacherPanel({
     if (await data.deleteLessonLog(log.id)) showToast('수업 일지가 삭제되었습니다.');
   };
 
+  const handleResetStudentPassword = async (row) => {
+    const tempPw = window.prompt(
+      `${row.name} (${row.nickname}) 학생의 새 임시 비밀번호(6자 이상)를 입력해 주세요.`,
+      ''
+    );
+    if (!tempPw) return;
+    try {
+      await resetStudentPasswordByTeacher(row.key, tempPw.trim());
+      showToast(`${row.name} 학생의 비밀번호가 초기화되었습니다.`);
+    } catch (err) {
+      showToast(err?.message || '비밀번호를 초기화하지 못했습니다.');
+    }
+  };
+
   const tabs = [
-    { id: 'submissions', label: `📥 제출 내역 (${state.submissions.length})`, badge: unreadCount },
-    { id: 'problems', label: '⭐ 별표·세모', badge: unresolvedProblems },
-    { id: 'lessons', label: '📖 수업 일지' },
-    { id: 'students', label: '👥 학생별 현황' },
-    { id: 'send', label: '📤 숙제 전송' },
-    { id: 'settings', label: '⚙️ 체크리스트·일정' },
+    { id: 'submissions', Icon: InboxIcon, label: `제출 내역 (${state.submissions.length})`, badge: unreadCount },
+    { id: 'problems', Icon: StarIcon, label: '별표·세모', badge: unresolvedProblems },
+    { id: 'lessons', Icon: BookIcon, label: '수업 일지' },
+    { id: 'students', Icon: UsersIcon, label: '학생별 현황' },
+    { id: 'send', Icon: SendIcon, label: '숙제 전송' },
+    { id: 'settings', Icon: SlidersIcon, label: '체크리스트·일정' },
   ];
 
   // 특정 학생 주간 리포트 보기 모드
@@ -187,9 +212,11 @@ export default function TeacherPanel({
     const studentLessons = state.lessonLogs.filter(
       (l) => !l.studentId || l.studentId === reportStudent.key
     );
+    const studentExams = state.examRecords.filter((e) => e.studentId === reportStudent.key);
 
     return (
       <WeeklyReport
+        studentId={reportStudent.key}
         studentName={reportStudent.name}
         studentNickname={reportStudent.nickname}
         today={today}
@@ -198,8 +225,11 @@ export default function TeacherPanel({
         submissions={studentSubs}
         problems={studentProbs}
         lessonLogs={studentLessons}
+        examRecords={studentExams}
+        readOnlyExams
         onBack={() => setReportStudent(null)}
         onCopySummary={onCopyText}
+        onNotify={showToast}
       />
     );
   }
@@ -208,24 +238,41 @@ export default function TeacherPanel({
     <section>
       <div className="hero-banner hero-teacher">
         <div>
-          <h2>👩‍🏫 {profile.name} 선생님 전용 관리 페이지</h2>
-          <div className="hero-date">제출 내역 확인 · 숙제 전송 · 체크리스트 및 수업 일정 관리</div>
+          <h2>{profile.name} 선생님 관리 페이지</h2>
+          <div className="hero-date">제출 내역 확인 · 숙제 전송 · 수업 일지 및 설정</div>
         </div>
         <nav className="mode-switch tab-switch" aria-label="교사 메뉴">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`mode-btn ${tab === t.id ? 'active' : ''}`}
-              aria-current={tab === t.id ? 'page' : undefined}
-              onClick={() => navigate(`/teacher/${t.id}`)}
-            >
-              {t.label}
-              {t.badge > 0 && <span className="tab-badge">{t.badge}</span>}
-            </button>
-          ))}
+          {tabs.map((t) => {
+            const IconComp = t.Icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`mode-btn ${tab === t.id ? 'active' : ''}`}
+                aria-current={tab === t.id ? 'page' : undefined}
+                onClick={() => navigate(`/teacher/${t.id}`)}
+              >
+                <IconComp width={14} height={14} />
+                <span>{t.label}</span>
+                {t.badge > 0 && <span className="tab-badge">{t.badge}</span>}
+              </button>
+            );
+          })}
         </nav>
       </div>
+
+      {annotating && (
+        <PhotoAnnotatorModal
+          photo={annotating.photo}
+          studentId={annotating.sub.studentId}
+          onSave={async (annotatedPhoto) => {
+            if (await data.addTeacherAnnotatedPhoto(annotating.sub.id, annotatedPhoto)) {
+              showToast('빨간 펜 첨삭 사진이 저장되었습니다.');
+            }
+          }}
+          onClose={() => setAnnotating(null)}
+        />
+      )}
 
       {tab === 'submissions' && (
         <SubmissionList
@@ -238,6 +285,7 @@ export default function TeacherPanel({
           onReply={handleReply}
           onDelete={handleDeleteSubmission}
           onOpenPhoto={onOpenPhoto}
+          onAnnotatePhoto={(sub, photo) => setAnnotating({ sub, photo })}
         />
       )}
 
@@ -277,6 +325,7 @@ export default function TeacherPanel({
             navigate('/teacher/submissions');
           }}
           onOpenReport={(row) => setReportStudent(row)}
+          onResetPassword={handleResetStudentPassword}
         />
       )}
 

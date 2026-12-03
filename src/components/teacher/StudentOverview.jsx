@@ -7,6 +7,8 @@ import {
   summarizeDailyStats,
 } from '../../lib/stats';
 
+import { KeyIcon } from '../Icons';
+
 /** 학생별 학습 현황 요약 (교사용) */
 export default function StudentOverview({
   teacherId,
@@ -17,6 +19,7 @@ export default function StudentOverview({
   today,
   onSelectStudent,
   onOpenReport,
+  onResetPassword,
 }) {
   const rows = useMemo(() => {
     const map = new Map();
@@ -114,6 +117,16 @@ export default function StudentOverview({
                       >
                         주간 리포트
                       </button>
+                      {onResetPassword && (
+                        <button
+                          type="button"
+                          className="reset-btn"
+                          title="임시 비밀번호로 초기화"
+                          onClick={() => onResetPassword(r)}
+                        >
+                          <KeyIcon width={13} height={13} /> 비번 초기화
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

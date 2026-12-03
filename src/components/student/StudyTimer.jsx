@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { readTimerSeconds, writeTimerSeconds } from '../../lib/timer';
+import {
+  computeElapsedSeconds,
+  readTimerState,
+  writeTimerState,
+} from '../../lib/timer';
 import { ClockIcon } from '../Icons';
 
 function formatHMS(totalSeconds) {
@@ -10,23 +14,55 @@ function formatHMS(totalSeconds) {
   return `${hh}:${mm}:${ss}`;
 }
 
-/** 과목별 스톱워치 공부 타이머 */
+/** 과목별 정확한 스톱워치 공부 타이머 (화면 꺼짐/백그라운드에서도 오차 없음) */
 export default function StudyTimer({ studentId, subjectId, today, onChangeSeconds }) {
-  const [seconds, setSeconds] = useState(() => readTimerSeconds(studentId, subjectId, today));
-  const [running, setRunning] = useState(false);
+  const [timerState, setTimerState] = useState(() => readTimerState(studentId, subjectId, today));
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const running = typeof timerState.startedAt === 'number';
+  const seconds = computeElapsedSeconds(timerState, nowMs);
+
+  useEffect(() => {
+    writeTimerState(studentId, subjectId, today, timerState);
+  }, [timerState, studentId, subjectId, today]);
 
   useEffect(() => {
     onChangeSeconds?.(seconds);
-    writeTimerSeconds(studentId, subjectId, today, seconds);
-  }, [seconds, studentId, subjectId, today, onChangeSeconds]);
+  }, [seconds, onChangeSeconds]);
 
   useEffect(() => {
     if (!running) return undefined;
-    const id = setInterval(() => {
-      setSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(id);
+    const tick = () => setNowMs(Date.now());
+    const id = setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('focus', tick);
+    };
   }, [running]);
+
+  const handleToggle = () => {
+    const now = Date.now();
+    setNowMs(now);
+    if (running) {
+      setTimerState({
+        accumulated: computeElapsedSeconds(timerState, now),
+        startedAt: null,
+      });
+    } else {
+      setTimerState({
+        accumulated: timerState.accumulated,
+        startedAt: now,
+      });
+    }
+  };
+
+  const handleReset = () => {
+    setNowMs(Date.now());
+    setTimerState({ accumulated: 0, startedAt: null });
+  };
 
   return (
     <div className="section-card timer-card">
@@ -46,25 +82,22 @@ export default function StudyTimer({ studentId, subjectId, today, onChangeSecond
           <button
             type="button"
             className={`btn btn-sm ${running ? 'btn-secondary' : 'btn-primary'}`}
-            onClick={() => setRunning((r) => !r)}
+            onClick={handleToggle}
           >
-            {running ? '⏸ 일시정지' : seconds > 0 ? '▶ 계속' : '▶ 시작'}
+            {running ? '일시정지' : seconds > 0 ? '계속하기' : '시작'}
           </button>
           <button
             type="button"
             className="reset-btn"
-            disabled={seconds === 0}
-            onClick={() => {
-              setRunning(false);
-              setSeconds(0);
-            }}
+            disabled={seconds === 0 && !running}
+            onClick={handleReset}
           >
             초기화
           </button>
         </div>
       </div>
       <p className="timer-hint">
-        타이머로 잰 시간은 오늘의 체크리스트를 제출할 때 공부 시간으로 자동 기록됩니다.
+        화면을 꺼두어도 정확하게 측정되며, 제출 시 공부 시간으로 자동 기록됩니다.
       </p>
     </div>
   );

@@ -71,6 +71,7 @@ create table if not exists public.submissions (
 
 alter table public.submissions add column if not exists student_id text;
 alter table public.submissions add column if not exists photos jsonb default '[]'::jsonb;
+alter table public.submissions add column if not exists teacher_photos jsonb default '[]'::jsonb;
 alter table public.submissions add column if not exists study_minutes integer default 0;
 alter table public.submissions add column if not exists teacher_reply text default '';
 alter table public.submissions add column if not exists teacher_replied_at timestamptz;
@@ -143,6 +144,49 @@ create index if not exists idx_lesson_logs_student
   on public.lesson_logs (student_id);
 
 -- ============================================================================
+-- 3-3. 시험 D-Day · 내신/모의고사 성적 기록
+-- ============================================================================
+create table if not exists public.exam_records (
+  id text primary key,
+  student_id text not null,
+  student_name text not null,
+  student_nickname text not null,
+  title text not null,
+  exam_type text default '내신',
+  date text not null,
+  subject_id text default '',
+  score numeric,
+  grade integer,
+  note text default '',
+  created_at timestamptz default now()
+);
+
+create index if not exists idx_exam_records_student
+  on public.exam_records (student_id);
+
+-- ============================================================================
+-- 3-4. 학부모 공유용 읽기 전용 주간 리포트 스냅샷
+-- ============================================================================
+create table if not exists public.shared_reports (
+  id text primary key,
+  student_id text not null,
+  student_name text not null,
+  student_nickname text not null,
+  payload jsonb not null,
+  created_at timestamptz default now()
+);
+
+-- ============================================================================
+-- 3-5. Web Push 구독 저장소
+-- ============================================================================
+create table if not exists public.push_subscriptions (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subscription jsonb not null,
+  created_at timestamptz default now()
+);
+
+-- ============================================================================
 -- 4. 과목별 커스텀 체크리스트 & 앱 설정(다음 수업 일정)
 -- ============================================================================
 create table if not exists public.custom_checklists (
@@ -167,6 +211,9 @@ alter table public.homework_progress enable row level security;
 alter table public.student_states enable row level security;
 alter table public.problem_logs enable row level security;
 alter table public.lesson_logs enable row level security;
+alter table public.exam_records enable row level security;
+alter table public.shared_reports enable row level security;
+alter table public.push_subscriptions enable row level security;
 alter table public.custom_checklists enable row level security;
 alter table public.app_settings enable row level security;
 
@@ -227,8 +274,8 @@ create policy "submissions_insert" on public.submissions
 drop policy if exists "submissions_teacher_update" on public.submissions;
 create policy "submissions_teacher_update" on public.submissions
   for update to authenticated
-  using (public.is_teacher())
-  with check (public.is_teacher());
+  using (public.is_teacher() or student_id = auth.uid()::text)
+  with check (public.is_teacher() or student_id = auth.uid()::text);
 
 drop policy if exists "submissions_teacher_delete" on public.submissions;
 create policy "submissions_teacher_delete" on public.submissions
@@ -288,6 +335,37 @@ create policy "lesson_logs_teacher_write" on public.lesson_logs
   using (public.is_teacher())
   with check (public.is_teacher());
 
+-- exam_records: 본인 읽기/쓰기, 교사 전체 읽기/쓰기
+drop policy if exists "exam_records_select" on public.exam_records;
+create policy "exam_records_select" on public.exam_records
+  for select to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text);
+
+drop policy if exists "exam_records_write" on public.exam_records;
+create policy "exam_records_write" on public.exam_records
+  for all to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text)
+  with check (public.is_teacher() or student_id = auth.uid()::text);
+
+-- shared_reports: 학부모 비로그인 링크 열람(anon select), 작성/삭제는 본인 또는 교사
+drop policy if exists "shared_reports_public_select" on public.shared_reports;
+create policy "shared_reports_public_select" on public.shared_reports
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "shared_reports_write" on public.shared_reports;
+create policy "shared_reports_write" on public.shared_reports
+  for all to authenticated
+  using (public.is_teacher() or student_id = auth.uid()::text)
+  with check (public.is_teacher() or student_id = auth.uid()::text);
+
+-- push_subscriptions: 본인 구독만 관리
+drop policy if exists "push_subscriptions_own" on public.push_subscriptions;
+create policy "push_subscriptions_own" on public.push_subscriptions
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- custom_checklists & app_settings: 로그인 사용자 모두 조회, 교사만 수정
 drop policy if exists "custom_checklists_select" on public.custom_checklists;
 create policy "custom_checklists_select" on public.custom_checklists
@@ -345,6 +423,7 @@ begin
     'student_states',
     'problem_logs',
     'lesson_logs',
+    'exam_records',
     'custom_checklists',
     'app_settings'
   ] loop

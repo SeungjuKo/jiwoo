@@ -36,6 +36,7 @@ export default function SubjectDetail({
   const [photos, setPhotos] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [clearMemoAfterSubmit, setClearMemoAfterSubmit] = useState(true);
+  const [updateTodaySubmission, setUpdateTodaySubmission] = useState(true);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const fileInputRef = useRef(null);
 
@@ -46,8 +47,9 @@ export default function SubjectDetail({
   );
   const todayDoneCount = todayHws.filter((h) => doneIds.has(h.id)).length;
   const latest = submissions[0];
+  const todaySubmission = submissions.find((s) => s.date === today);
   const failed = submissions.filter((s) => s.syncStatus === 'failed' || s.syncStatus === 'pending');
-  const replies = submissions.filter((s) => s.teacherReply).slice(0, 3);
+  const replies = submissions.filter((s) => s.teacherReply || s.teacherPhotos?.length > 0).slice(0, 3);
 
   const handleFileChange = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -237,7 +239,7 @@ export default function SubjectDetail({
           {replies.length > 0 && (
             <div className="section-card">
               <div className="section-head">
-                <h3>💬 선생님 답변</h3>
+                <h3>선생님 답변 · 첨삭</h3>
               </div>
               <ul className="reply-list">
                 {replies.map((s) => (
@@ -248,7 +250,21 @@ export default function SubjectDetail({
                       </span>
                     </div>
                     {s.memo && <p className="reply-question">Q. {s.memo}</p>}
-                    <p className="reply-answer">A. {s.teacherReply}</p>
+                    {s.teacherReply && <p className="reply-answer">A. {s.teacherReply}</p>}
+                    {s.teacherPhotos?.length > 0 && (
+                      <div className="photo-strip">
+                        {s.teacherPhotos.map((photo, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className="photo-thumb-btn"
+                            onClick={() => onOpenPhoto(photo)}
+                          >
+                            <img src={photo.url} alt={`선생님 첨삭 사진 ${idx + 1}`} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -277,15 +293,25 @@ export default function SubjectDetail({
 
             <div className="submit-card">
               <div className="submit-info">
-                <h4>📮 오늘의 숙제 체크리스트 제출하기</h4>
+                <h4>오늘의 숙제 체크리스트 제출하기</h4>
                 <p>
                   {latest
                     ? `최근 제출: ${formatDateTime(latest.submittedAt)}`
                     : '체크를 마쳤다면 선생님께 오늘의 학습 결과를 제출하세요.'}
                 </p>
+                {todaySubmission && (
+                  <label className="check-inline" style={{ paddingLeft: 0, marginTop: '4px' }}>
+                    <input
+                      type="checkbox"
+                      checked={updateTodaySubmission}
+                      onChange={(e) => setUpdateTodaySubmission(e.target.checked)}
+                    />
+                    오늘 제출한 기록에 이어서 업데이트 (중복 방지)
+                  </label>
+                )}
                 {failed.length > 0 && (
                   <p className="submit-warning">
-                    ⚠️ 서버로 전송되지 않은 제출이 {failed.length}건 있어요.
+                    서버로 전송되지 않은 제출이 {failed.length}건 있어요.
                   </p>
                 )}
               </div>
@@ -295,13 +321,22 @@ export default function SubjectDetail({
                   className="btn btn-primary"
                   onClick={() => {
                     const studyMinutes = timerSeconds >= 30 ? Math.max(1, Math.round(timerSeconds / 60)) : 0;
-                    onSubmit({ photos, studyMinutes, clearMemo: clearMemoAfterSubmit });
+                    onSubmit({
+                      photos,
+                      studyMinutes,
+                      clearMemo: clearMemoAfterSubmit,
+                      updateExistingId: updateTodaySubmission && todaySubmission ? todaySubmission.id : '',
+                    });
                     setPhotos([]);
                     if (studyMinutes > 0) clearTimerSeconds(studentId, subject.id, today);
                   }}
                   disabled={submitting || uploading}
                 >
-                  {submitting ? '제출 중...' : '제출하기'}
+                  {submitting
+                    ? '제출 중...'
+                    : todaySubmission && updateTodaySubmission
+                    ? '오늘 제출 업데이트'
+                    : '제출하기'}
                 </button>
                 {failed.length > 0 && (
                   <button
