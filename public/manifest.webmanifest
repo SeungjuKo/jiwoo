@@ -1,7 +1,7 @@
 {
-  "name": "설월여고 과외 숙제 & 체크리스트",
-  "short_name": "설월여고 숙제",
-  "description": "설월여자고등학교 과외 숙제 전송 및 학습 자가 점검 체크리스트",
+  "name": "과외 숙제 & 학습 체크리스트",
+  "short_name": "과외 숙제",
+  "description": "과외 숙제 전송 및 학습 자가 점검 체크리스트",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f7fb",

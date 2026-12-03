@@ -1,5 +1,3 @@
-export const SCHOOL_NAME = '설월여자고등학교';
-
 export const STORAGE_KEY = 'seolwol_tutoring_react_v3';
 export const LEGACY_STORAGE_KEYS = ['seolwol_tutoring_react_v2', 'seolwol_tutoring_react_v1'];
 export const LOCAL_AUTH_KEY = 'seolwol_local_auth_v1';

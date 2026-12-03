@@ -1,4 +1,4 @@
-import { LOCAL_AUTH_KEY, SCHOOL_NAME, TEACHER_NAME, TEACHER_NICKNAME } from '../constants';
+import { LOCAL_AUTH_KEY, TEACHER_NAME, TEACHER_NICKNAME } from '../constants';
 import { createId } from './id';
 import { isSupabaseConfigured, supabase } from './supabase';
 
@@ -67,7 +67,6 @@ function toProfile(user) {
     name: user.name,
     nickname: user.nickname,
     role: user.role || 'student',
-    school: SCHOOL_NAME,
   };
 }
 

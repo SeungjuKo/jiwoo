@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { SCHOOL_NAME } from '../constants';
 
 export default function ProfileModal({ profile, onSave, onClose }) {
   const [name, setName] = useState(profile.name || '');
@@ -42,10 +41,6 @@ export default function ProfileModal({ profile, onSave, onClose }) {
         <h3 id="profile-modal-title">내 정보 수정</h3>
         <p>이름이나 별명을 바꿔도 계정 ID가 유지되어 기존 학습 기록이 그대로 남습니다.</p>
         <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="modal-school">학교 (고정)</label>
-            <input id="modal-school" className="input-control" value={SCHOOL_NAME} readOnly />
-          </div>
           <div className="form-group">
             <label htmlFor="modal-username">아이디</label>
             <input id="modal-username" className="input-control" value={profile.username || ''} readOnly />

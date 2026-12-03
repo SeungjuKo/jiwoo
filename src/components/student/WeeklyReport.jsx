@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { SCHOOL_NAME } from '../../constants';
 import { addDays, formatKoreanDate, formatShortDate } from '../../lib/date';
 import {
   buildDailyStats,
@@ -56,7 +55,7 @@ export default function WeeklyReport({
 
   const buildPlainText = () => {
     const lines = [
-      `[${SCHOOL_NAME} 주간 학습 리포트]`,
+      `[주간 학습 리포트]`,
       `학생: ${studentName} (${studentNickname})`,
       `기간: ${formatKoreanDate(startDate)} ~ ${formatKoreanDate(today)}`,
       `- 연속 학습일: ${streak}일`,
@@ -102,7 +101,6 @@ export default function WeeklyReport({
       <article className="section-card report-sheet">
         <div className="report-head">
           <div>
-            <span className="school-pill">{SCHOOL_NAME}</span>
             <h1>
               {studentName} ({studentNickname}) 주간 학습 리포트
             </h1>

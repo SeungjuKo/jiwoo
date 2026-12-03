@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { SCHOOL_NAME } from '../constants';
 import { signInWithId, signUpWithId } from '../lib/auth';
 
 export default function AuthScreen({ cloud, onAuthenticated }) {
@@ -32,13 +31,8 @@ export default function AuthScreen({ cloud, onAuthenticated }) {
   return (
     <section className="onboarding-wrap">
       <div className="onboarding-card">
-        <div className="school-badge">🏫 {SCHOOL_NAME} 전용</div>
         <h1>오늘의 과외 숙제 &amp; 체크리스트</h1>
-        <p>
-          학교는 {SCHOOL_NAME}로 고정되어 있습니다.
-          <br />
-          이메일 없이 간단한 아이디와 비밀번호로 시작하세요.
-        </p>
+        <p>이메일 없이 간단한 아이디와 비밀번호로 시작하세요.</p>
 
         <div className="auth-tabs" role="tablist" aria-label="로그인 또는 회원가입">
           <button
@@ -68,17 +62,6 @@ export default function AuthScreen({ cloud, onAuthenticated }) {
         </div>
 
         <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="school-input">학교 (고정)</label>
-            <input
-              id="school-input"
-              className="input-control"
-              type="text"
-              value={SCHOOL_NAME}
-              readOnly
-            />
-          </div>
-
           <div className="form-group">
             <label htmlFor="auth-username">아이디</label>
             <input

@@ -1,5 +1,3 @@
-import { SCHOOL_NAME } from '../constants';
-
 export default function AppHeader({
   profile,
   isTeacher,
@@ -30,7 +28,6 @@ export default function AppHeader({
     <header className="app-header no-print">
       <div className="header-inner">
         <div className="user-meta">
-          <span className="school-pill">{SCHOOL_NAME}</span>
           {isTeacher && <span className="teacher-badge">교사 모드</span>}
           <span className="user-greeting">
             {profile.name} ({profile.nickname})
