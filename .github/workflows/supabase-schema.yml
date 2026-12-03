@@ -1,0 +1,64 @@
+name: Apply Supabase Schema
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/schema.sql'
+      - '.github/workflows/supabase-schema.yml'
+  workflow_dispatch:
+
+jobs:
+  apply-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run supabase/schema.sql via Supabase Management API
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+
+          const token = process.env.SUPABASE_ACCESS_TOKEN;
+          const ref = process.env.SUPABASE_PROJECT_REF;
+
+          if (!token || !ref) {
+            console.error(
+              'GitHub Secrets에 SUPABASE_ACCESS_TOKEN과 SUPABASE_PROJECT_REF를 먼저 등록해 주세요.'
+            );
+            process.exit(1);
+          }
+
+          const query = fs.readFileSync('supabase/schema.sql', 'utf8');
+
+          (async () => {
+            const res = await fetch(
+              `https://api.supabase.com/v1/projects/${ref}/database/query`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ query }),
+              }
+            );
+
+            const text = await res.text();
+            if (!res.ok) {
+              console.error(`Supabase SQL 실행 실패 (HTTP ${res.status}):`, text);
+              process.exit(1);
+            }
+
+            console.log('supabase/schema.sql이 Supabase DB에 성공적으로 반영되었습니다.');
+          })();
+          EOF

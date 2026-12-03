@@ -53,3 +53,10 @@ npm run dev
 2. [Vercel](https://vercel.com)에서 **Add New Project**로 GitHub 저장소를 선택합니다.
 3. **Environment Variables** 항목에 `VITE_SUPABASE_URL`과 `VITE_SUPABASE_ANON_KEY`를 추가합니다.
 4. **Deploy**를 누르면 배포가 완료됩니다.
+
+## Supabase 스키마 자동 반영 (GitHub Actions)
+`supabase/schema.sql`이 변경되어 `main` 브랜치에 푸시되면 GitHub Actions(`.github/workflows/supabase-schema.yml`)가 자동으로 Supabase DB에 SQL을 실행합니다.
+
+최초 1회 GitHub 저장소 **Settings → Secrets and variables → Actions → New repository secret**에 아래 2개를 등록해 주세요.
+1. `SUPABASE_ACCESS_TOKEN`: [Supabase Account Tokens](https://supabase.com/dashboard/account/tokens)에서 발급한 Personal Access Token (`sbp_...`)
+2. `SUPABASE_PROJECT_REF`: Supabase 대시보드 **Project Settings → General → Reference ID** (프로젝트 URL `https://<이 부분>.supabase.co`)
