@@ -3213,3 +3213,73 @@ textarea {
     font-size: 23px !important;
   }
 }
+
+/* Circular Avatar Cropper Modal */
+.crop-backdrop {
+  z-index: 95;
+}
+
+.crop-modal {
+  max-width: 360px;
+  text-align: center;
+}
+
+.crop-stage {
+  position: relative;
+  margin: 0 auto 16px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #1b1715;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.crop-stage:active {
+  cursor: grabbing;
+}
+
+.crop-img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  pointer-events: none;
+}
+
+.crop-circle-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2.5px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0 0 9999px rgba(18, 14, 12, 0.56);
+  pointer-events: none;
+}
+
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.crop-zoom-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.crop-slider {
+  flex: 1;
+  accent-color: var(--primary);
+  cursor: pointer;
+}

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { signInWithId, signUpWithId } from '../lib/auth';
 import Avatar from './Avatar';
+import AvatarCropModal from './AvatarCropModal';
 import { CameraIcon } from './Icons';
 
 export default function AuthScreen({ cloud, onAuthenticated }) {
@@ -11,23 +12,16 @@ export default function AuthScreen({ cloud, onAuthenticated }) {
   const [nickname, setNickname] = useState('');
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState('');
+  const [cropSourceFile, setCropSourceFile] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-    };
-  }, [avatarPreview]);
 
   const handlePickAvatar = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !file.type.startsWith('image/')) return;
-    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
+    setCropSourceFile(file);
   };
 
   const handleSubmit = async (e) => {
@@ -206,6 +200,18 @@ export default function AuthScreen({ cloud, onAuthenticated }) {
             : '현재 로컬 저장 모드로 동작 중입니다.'}
         </p>
       </div>
+
+      {cropSourceFile && (
+        <AvatarCropModal
+          file={cropSourceFile}
+          onConfirm={(croppedFile, previewUrl) => {
+            setAvatarFile(croppedFile);
+            setAvatarPreview(previewUrl);
+            setCropSourceFile(null);
+          }}
+          onCancel={() => setCropSourceFile(null)}
+        />
+      )}
     </section>
   );
 }

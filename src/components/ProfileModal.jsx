@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { changeAccountPassword } from '../lib/auth';
 import Avatar from './Avatar';
+import AvatarCropModal from './AvatarCropModal';
 import { CameraIcon } from './Icons';
 
 export default function ProfileModal({ profile, onSave, onPasswordChanged, onClose }) {
@@ -8,6 +9,7 @@ export default function ProfileModal({ profile, onSave, onPasswordChanged, onClo
   const [nickname, setNickname] = useState(profile.nickname || '');
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(profile.avatarUrl || '');
+  const [cropSourceFile, setCropSourceFile] = useState(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -20,19 +22,17 @@ export default function ProfileModal({ profile, onSave, onPasswordChanged, onClo
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !cropSourceFile) onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, cropSourceFile]);
 
   const handlePickAvatar = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !file.type.startsWith('image/')) return;
-    setAvatarFile(file);
-    setRemoveAvatar(false);
-    setAvatarPreview(URL.createObjectURL(file));
+    setCropSourceFile(file);
   };
 
   const handleSubmit = async (e) => {
@@ -210,6 +210,19 @@ export default function ProfileModal({ profile, onSave, onPasswordChanged, onClo
           </button>
         </form>
       </div>
+
+      {cropSourceFile && (
+        <AvatarCropModal
+          file={cropSourceFile}
+          onConfirm={(croppedFile, previewUrl) => {
+            setAvatarFile(croppedFile);
+            setAvatarPreview(previewUrl);
+            setRemoveAvatar(false);
+            setCropSourceFile(null);
+          }}
+          onCancel={() => setCropSourceFile(null)}
+        />
+      )}
     </div>
   );
 }
