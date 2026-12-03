@@ -1,0 +1,18 @@
+{
+  "name": "설월여고 과외 숙제 & 체크리스트",
+  "short_name": "설월여고 숙제",
+  "description": "설월여자고등학교 과외 숙제 전송 및 학습 자가 점검 체크리스트",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4338ca",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

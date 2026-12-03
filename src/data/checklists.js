@@ -133,34 +133,34 @@ export const CHECKLIST_TEMPLATES = {
   ],
 };
 
+/**
+ * 수학 3단계 기본 숙제 세트. 날짜별로 고정 ID를 사용하므로 같은 날짜에 여러 번 전송해도 중복되지 않는다.
+ */
 export function createDefaultHomeworks(todayIso) {
   return [
     {
-      id: 'hw_math_1',
+      id: `hw_math_${todayIso}_1`,
       subject: 'math',
       date: todayIso,
       category: '수학 개념복습',
       title: '수학 개념복습',
       description: '수학의 바이블과 수업 필기를 읽고 개념노트에 논리적 오류·빠진 부분 없이 정리한 뒤 백지 설명 연습하기',
-      done: false,
     },
     {
-      id: 'hw_math_2',
+      id: `hw_math_${todayIso}_2`,
       subject: 'math',
       date: todayIso,
       category: '첫 문제풀이 숙제',
       title: '첫 문제풀이',
       description: '꼼꼼한 문제풀이 및 채점관리(동그라미, 세모, 별표 표시)',
-      done: false,
     },
     {
-      id: 'hw_math_3',
+      id: `hw_math_${todayIso}_3`,
       subject: 'math',
       date: todayIso,
       category: '수업시간에 같이 푼 문제 복습',
       title: '수업시간에 같이 푼 문제 복습',
       description: '수업 직후 또는 다음날 오전 중 ‘왜’ 이렇게 풀었는지 이유를 생각하며 내가 풀 수 있는 문제로 만들기',
-      done: false,
     },
   ];
 }
