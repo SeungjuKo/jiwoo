@@ -3171,3 +3171,45 @@ textarea {
     height: 68px !important;
   }
 }
+
+/* Hero Profile Avatar (Large Circle next to Greeting) */
+.hero-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hero-avatar-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.hero-avatar-btn:hover {
+  transform: scale(1.03);
+}
+
+.hero-avatar-btn .user-avatar {
+  width: 68px !important;
+  height: 68px !important;
+  font-size: 26px !important;
+  border: 3px solid var(--surface);
+  box-shadow: 0 4px 14px rgba(110, 86, 68, 0.14), 0 0 0 1.5px var(--border);
+}
+
+@media (max-width: 767px) {
+  .hero-profile-row {
+    gap: 13px;
+  }
+
+  .hero-avatar-btn .user-avatar {
+    width: 60px !important;
+    height: 60px !important;
+    font-size: 23px !important;
+  }
+}

@@ -9,6 +9,7 @@ import {
   computeStreak,
   summarizeDailyStats,
 } from '../../lib/stats';
+import Avatar from '../Avatar';
 import { CalendarIcon } from '../Icons';
 import StudyStats from './StudyStats';
 
@@ -23,6 +24,7 @@ export default function StudentDashboard({
   nextLesson,
   notificationPermission,
   onEnableNotifications,
+  onEditProfile,
   onOpenSubject,
   onNavigate,
 }) {
@@ -78,33 +80,44 @@ export default function StudentDashboard({
       )}
 
       <div className="hero-banner">
-        <div className="hero-left">
-          <div className="hero-date">{formatKoreanDate(today)}</div>
-          <h2>안녕, {profile.nickname}님</h2>
-          <div className="hero-meta-line">
-            <span>
-              연속 학습 <strong>{streak}일째</strong>
-            </span>
-            {weeklyStudyMinutes > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  이번 주 <strong>{formatStudyMinutes(weeklyStudyMinutes)}</strong>
-                </span>
-              </>
-            )}
-            {overdue.length > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="overdue-text">밀린 숙제 {overdue.length}개</span>
-              </>
+        <div className="hero-profile-row">
+          <button
+            type="button"
+            className="hero-avatar-btn"
+            onClick={onEditProfile}
+            title="프로필 사진 변경"
+            aria-label="프로필 사진 변경"
+          >
+            <Avatar src={profile.avatarUrl} name={profile.name} size={68} />
+          </button>
+          <div className="hero-left">
+            <div className="hero-date">{formatKoreanDate(today)}</div>
+            <h2>안녕, {profile.nickname}님</h2>
+            <div className="hero-meta-line">
+              <span>
+                연속 학습 <strong>{streak}일째</strong>
+              </span>
+              {weeklyStudyMinutes > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    이번 주 <strong>{formatStudyMinutes(weeklyStudyMinutes)}</strong>
+                  </span>
+                </>
+              )}
+              {overdue.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="overdue-text">밀린 숙제 {overdue.length}개</span>
+                </>
+              )}
+            </div>
+            {notificationPermission === 'default' && (
+              <button type="button" className="link-btn" onClick={onEnableNotifications}>
+                새 숙제 알림 켜기
+              </button>
             )}
           </div>
-          {notificationPermission === 'default' && (
-            <button type="button" className="link-btn" onClick={onEnableNotifications}>
-              새 숙제 알림 켜기
-            </button>
-          )}
         </div>
 
         <div className="overall-stat">

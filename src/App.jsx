@@ -431,6 +431,7 @@ export default function App() {
         nextLesson={myNextLesson}
         notificationPermission={data.cloud ? notificationPermission : 'unsupported'}
         onEnableNotifications={handleEnableNotifications}
+        onEditProfile={() => setEditingProfile(true)}
         onOpenSubject={(id) => navigate(`/subject/${id}`)}
         onNavigate={navigate}
       />
