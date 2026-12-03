@@ -29,7 +29,22 @@ import {
   studentStateToRow,
   submissionFromRow,
   submissionToRow,
+  submissionToRowLegacy,
 } from '../lib/mappers';
+
+function isMissingSchemaError(err) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    code === '42703' ||
+    code === '42P01' ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist')
+  );
+}
 
 const EMPTY_STUDENT_STATE = { checklists: {}, memos: {}, updatedAt: null };
 
@@ -217,9 +232,16 @@ export function useAppData({ notify, onNewHomework } = {}) {
   const pushSubmission = useCallback(
     async (submission) => {
       if (!cloud) return true;
-      const { error } = await supabase
+      let { error } = await supabase
         .from('submissions')
         .upsert(submissionToRow(submission));
+      if (error && isMissingSchemaError(error)) {
+        // 아직 새 스키마(teacher_reply, read_at 등)가 반영되지 않은 경우 구 스키마로 재시도
+        console.warn('새 제출 컬럼이 없어 구 스키마로 전송합니다. schema.sql을 실행해 주세요.');
+        ({ error } = await supabase
+          .from('submissions')
+          .upsert(submissionToRowLegacy(submission)));
+      }
       if (error) {
         console.error('제출 저장 오류:', error);
         return false;
@@ -274,8 +296,11 @@ export function useAppData({ notify, onNewHomework } = {}) {
       ]);
       if (hwRes.error) throw hwRes.error;
       if (subRes.error) throw subRes.error;
-      if (progRes.error) throw progRes.error;
-      if (stateRes.error) throw stateRes.error;
+      if (progRes.error && !isMissingSchemaError(progRes.error)) throw progRes.error;
+      if (stateRes.error && !isMissingSchemaError(stateRes.error)) throw stateRes.error;
+      if (progRes.error || stateRes.error) {
+        console.warn('새 Supabase 테이블이 아직 없습니다. supabase/schema.sql을 실행해 주세요.');
+      }
 
       let homeworks = (hwRes.data || []).map(homeworkFromRow);
 
@@ -493,7 +518,13 @@ export function useAppData({ notify, onNewHomework } = {}) {
       setState((prev) => ({ ...prev, progress: upsertById(prev.progress, record) }));
 
       if (cloud) {
-        const { error } = await supabase.from('homework_progress').upsert(progressToRow(record));
+        let { error } = await supabase.from('homework_progress').upsert(progressToRow(record));
+        if (error && isMissingSchemaError(error)) {
+          ({ error } = await supabase
+            .from('homeworks')
+            .update({ done: nextDone })
+            .eq('id', hwId));
+        }
         if (error) {
           console.error('숙제 상태 업데이트 오류:', error);
           say('숙제 완료 상태를 서버에 저장하지 못했습니다.');

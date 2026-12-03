@@ -45,7 +45,7 @@ export function submissionFromRow(row) {
   };
 }
 
-export function submissionToRow(sub) {
+export function submissionToRowLegacy(sub) {
   return {
     id: sub.id,
     submitted_at: sub.submittedAt,
@@ -59,6 +59,12 @@ export function submissionToRow(sub) {
     homeworks: sub.homeworks,
     checklist_summary: sub.checklistSummary,
     memo: sub.memo,
+  };
+}
+
+export function submissionToRow(sub) {
+  return {
+    ...submissionToRowLegacy(sub),
     teacher_reply: sub.teacherReply || '',
     teacher_replied_at: sub.teacherRepliedAt || null,
     read_at: sub.readAt || null,
