@@ -347,17 +347,44 @@ create policy "exam_records_write" on public.exam_records
   using (public.is_teacher() or student_id = auth.uid()::text)
   with check (public.is_teacher() or student_id = auth.uid()::text);
 
--- shared_reports: 학부모 비로그인 링크 열람(anon select), 작성/삭제는 본인 또는 교사
+-- shared_reports: 직접 조회는 교사와 본인만 허용하고, 비로그인 링크 열람은 단건 조회 함수로 제공
 drop policy if exists "shared_reports_public_select" on public.shared_reports;
-create policy "shared_reports_public_select" on public.shared_reports
-  for select to anon, authenticated
-  using (true);
+drop policy if exists "shared_reports_authenticated_select" on public.shared_reports;
+create policy "shared_reports_authenticated_select" on public.shared_reports
+  for select to authenticated
+  using (public.is_teacher() or student_id = (select auth.uid())::text);
 
 drop policy if exists "shared_reports_write" on public.shared_reports;
 create policy "shared_reports_write" on public.shared_reports
   for all to authenticated
   using (public.is_teacher() or student_id = auth.uid()::text)
   with check (public.is_teacher() or student_id = auth.uid()::text);
+
+create or replace function public.get_shared_report(p_id text)
+returns table (
+  student_name text,
+  student_nickname text,
+  payload jsonb,
+  created_at timestamptz
+)
+language sql
+security definer
+stable
+set search_path = ''
+as $$
+  select
+    r.student_name,
+    r.student_nickname,
+    r.payload,
+    r.created_at
+  from public.shared_reports as r
+  where nullif(btrim(p_id), '') is not null
+    and r.id = p_id
+  limit 1;
+$$;
+
+revoke all on function public.get_shared_report(text) from public, anon, authenticated;
+grant execute on function public.get_shared_report(text) to anon, authenticated, service_role;
 
 -- push_subscriptions: 본인 구독만 관리
 drop policy if exists "push_subscriptions_own" on public.push_subscriptions;
